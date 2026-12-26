@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: eth-deribit-monitor
+    runtime: docker
+    plan: starter
+    healthCheckPath: /
+    envVars:
+      - key: DB_PATH
+        value: /data/monitor.sqlite
+      - key: DERIBIT_WS_URL
+        value: wss://www.deribit.com/ws/api/v2
+    disk:
+      name: eth-monitor-data
+      mountPath: /data
+      sizeGB: 1

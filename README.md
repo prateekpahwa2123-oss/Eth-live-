@@ -1,0 +1,85 @@
+# ETH Deribit Options Monitor — Starter
+
+A small, dashboard-only starter for continuous, event-driven monitoring of public ETH options market data from Deribit.
+
+## What it does
+
+- Connects to Deribit's WebSocket API.
+- Loads active ETH options and subscribes to ticker and aggregated trade channels for the nearest active expiries.
+- Updates a SQLite store as events arrive.
+- Shows a simple dashboard with connection health, option-chain snapshots and event alerts.
+- Generates alerts for large aggressor-side trade prints, meaningful open-interest changes and implied-volatility moves.
+
+## Important interpretation limits
+
+This is a market-monitoring aid, not a trading system.
+
+1. Every execution has a buyer and a seller. Deribit's trade `direction` is the aggressor side, not proof that the trade opened a new position.
+2. Open interest is a count of outstanding contracts. A change in OI does not, by itself, identify call buying, call writing, put buying or put writing.
+3. For stronger flow classification, combine aggressor direction with the trade price relative to contemporaneous bid/ask, IV response, volume and subsequent OI changes. This starter intentionally does not label an individual print as “call buying” or “call writing”.
+4. Dealer gamma/inventory is not directly observable from public exchange data. This starter displays exchange ticker Greeks but does not claim to calculate dealer GEX.
+5. Alerts are event prompts, not recommendations or predictions.
+
+## Run locally
+
+Python 3.10+ recommended.
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+streamlit run app.py
+```
+
+Open the local URL Streamlit prints (normally http://localhost:8501).
+
+The WebSocket worker starts inside the Streamlit process. Keep the process running for continuous monitoring. The dashboard refreshes every 3 seconds; the data collector itself is event-driven.
+
+## Deploy on Render
+
+1. Create a GitHub repository and upload the contents of this folder.
+2. Sign in to Render and choose **New → Blueprint**.
+3. Connect the repository and let Render read `render.yaml`.
+4. Review the service. The included blueprint uses a small paid instance and a 1 GB persistent disk so SQLite history survives restarts.
+5. Deploy. Open the service URL once the build completes.
+6. Check the Connection tile and Feed health section. If it remains disconnected, inspect Last error in the dashboard and Render logs.
+
+For a no-cost smoke test, you can create a Docker web service without a persistent disk, but its local SQLite data may be lost on restart and free-instance sleep/availability policies may interrupt continuous monitoring. Do not treat that as an always-on deployment.
+
+## Configuration
+
+Copy `.env.example` to `.env` locally, or set environment variables in your host:
+
+| Variable | Default | Meaning |
+|---|---:|---|
+| `DERIBIT_WS_URL` | production WebSocket URL | Deribit endpoint |
+| `DB_PATH` | `data/monitor.sqlite` | SQLite database path |
+| `MAX_EXPIRIES` | `8` | Number of nearest active expiries subscribed |
+| `INSTRUMENT_REFRESH_SECONDS` | `900` | Refresh active instrument list |
+| `MIN_TRADE_USD` | `25000` | Large-trade alert threshold (amount × option price) |
+| `OI_CHANGE_PCT` | `3.0` | OI-change alert threshold between successive ticker snapshots |
+| `IV_CHANGE_POINTS` | `2.0` | IV-move alert threshold in volatility points |
+| `ALERTS_LIMIT` | `40` | Number of alerts shown |
+
+## Security
+
+- The starter uses public market data and does not need an API key for the configured aggregated public feeds.
+- Never add trading or withdrawal permissions to an API key for this project.
+- Do not commit `.env`, credentials, or tokens to GitHub.
+
+## Known starter limitations / next improvements
+
+- The current expiry selector tracks the nearest active expiries, not every expiry on the exchange.
+- The simple market-read panel summarizes aggressor-side notional. It is not a bullish/bearish price forecast.
+- OI and IV alert comparisons are between successive ticker updates received by this process. They are not a full exchange-wide historical baseline.
+- Underlying index display, bid/ask trade classification, expiry/strike heatmaps, persistence tuning and reconnect/backfill diagnostics are natural next steps.
+- One Streamlit process runs both UI and collector for simplicity. For production hardening, separate the collector worker from the dashboard web process and use managed Postgres/Redis.
+
+## Data/API notes
+
+The implementation uses Deribit's documented JSON-RPC WebSocket API, `public/get_instruments`, and public `ticker` / aggregated `trades` subscription channels. See the official API docs:
+- https://docs.deribit.com/
+- https://docs.deribit.com/api-reference/market-data/public-get_instruments
+- https://docs.deribit.com/api-reference/market-data/public-subscribe
