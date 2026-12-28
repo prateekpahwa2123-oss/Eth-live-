@@ -72,6 +72,13 @@ class MarketStore:
               (observed_at_ms,instrument,bid_depth_usd,ask_depth_usd,imbalance,spread_bps)
               VALUES(?,?,?,?,?,?)""", (now, instrument, bid_usd, ask_usd, imbalance, spread))
 
+    def latest_candle_tick(self, instrument, resolution="1"):
+        with self.connect() as db:
+            row = db.execute("""SELECT MAX(tick_ms) AS latest_tick
+              FROM eth_candles WHERE instrument=? AND resolution=?""",
+              (instrument, str(resolution))).fetchone()
+            return row["latest_tick"] if row else None
+
     def save_candles(self, instrument, resolution, result):
         ticks = result.get("ticks") or []
         fields = [result.get(k) or [] for k in ("open", "high", "low", "close", "volume")]
