@@ -1,4 +1,4 @@
-sed -i 's/ping_timeout=20,/ping_timeout=60,/' monitor/engine.py
+python -m py_compile app.py
 import os
 from datetime import datetime, timezone, date
 import pandas as pd
