@@ -9,8 +9,6 @@ import websockets
 from .config import (
     WS_URL,
     CURRENCY,
-    MAX_EXPIRIES,
-    STRIKE_BAND_PCT,
     REFRESH_SECONDS,
     MIN_TRADE_USD,
     OI_CHANGE_PCT,
