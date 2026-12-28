@@ -255,9 +255,27 @@ def analyze_liquidity(context):
                     "Wall sizes are snapshots of the top-20 book and can disappear; sweep history is unavailable."])
 
 
+def _recent_oi_snapshots(snapshots, max_age_seconds=60 * 60, latest_max_age_seconds=180):
+    """Return a bounded OI comparison window only when its newest sample is fresh."""
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    cutoff = now_ms - max_age_seconds * 1000
+    rows = []
+    for row in snapshots or []:
+        try:
+            stamp = int(row.get("observed_at_ms") or 0)
+        except (TypeError, ValueError):
+            continue
+        if cutoff <= stamp <= now_ms:
+            rows.append(row)
+    rows.sort(key=lambda row: int(row.get("observed_at_ms") or 0))
+    if len(rows) < 2 or now_ms - int(rows[-1].get("observed_at_ms") or 0) > latest_max_age_seconds * 1000:
+        return []
+    return rows
+
+
 def analyze_futures(context):
     ticker = context.get("ticker")
-    snapshots = context.get("snapshots") or []
+    snapshots = _recent_oi_snapshots(context.get("snapshots"))
     if not ticker or not _fresh(ticker.get("observed_at_ms"), 90):
         return _report("Futures & leverage", "INSUFFICIENT_DATA",
                        limitations=["No fresh ETH perpetual ticker snapshot."])
@@ -284,10 +302,11 @@ def analyze_futures(context):
     evidence = []
     if basis is not None: evidence.append(f"Perpetual basis vs index: {basis:+.3%}")
     if funding is not None: evidence.append(f"8h funding: {float(funding):+.5%}")
-    if oi_change is not None: evidence.append(f"Observed OI change in retained window: {oi_change:+.2%}")
+    if oi_change is not None: evidence.append(f"Observed OI change over fresh snapshots (last 60m): {oi_change:+.2%}")
     return _report("Futures & leverage", "PARTIAL", label, score, evidence,
                    ["Funding/basis/OI are positioning context, not proof of net long or short inventory.",
-                    "Liquidation feed and longer historical OI series are not connected."])
+                    "Liquidation feed and longer historical OI series are not connected.",
+                    "OI comparison is omitted unless its newest snapshot is no older than 3 minutes and samples span the last 60 minutes."])
 
 
 

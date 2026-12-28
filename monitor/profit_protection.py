@@ -22,6 +22,22 @@ def _fresh(timestamp_ms, seconds):
     return 0 <= age <= seconds
 
 
+def _recent_oi_snapshots(snapshots, max_age_seconds=60 * 60, latest_max_age_seconds=180):
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    rows = []
+    for row in snapshots or []:
+        try:
+            stamp = int(row.get("observed_at_ms") or 0)
+        except (TypeError, ValueError):
+            continue
+        if now_ms - max_age_seconds * 1000 <= stamp <= now_ms:
+            rows.append(row)
+    rows.sort(key=lambda row: int(row.get("observed_at_ms") or 0))
+    if len(rows) < 2 or now_ms - int(rows[-1].get("observed_at_ms") or 0) > latest_max_age_seconds * 1000:
+        return []
+    return rows
+
+
 def evaluate_profit_booking(context):
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     # Candle timestamps are interval starts; ignore the unfinished current minute.
@@ -110,7 +126,7 @@ def evaluate_profit_booking(context):
 
     # Futures leverage deterioration: rapidly growing OI while funding is crowded.
     ticker = context.get("ticker") or {}
-    snapshots = context.get("snapshots") or []
+    snapshots = _recent_oi_snapshots(context.get("snapshots"))
     if _fresh(ticker.get("observed_at_ms"), 90) and len(snapshots) >= 2:
         first_oi = _f(snapshots[0].get("open_interest"))
         last_oi = _f(snapshots[-1].get("open_interest"))

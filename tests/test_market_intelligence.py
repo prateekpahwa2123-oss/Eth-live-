@@ -2,6 +2,9 @@ import unittest
 import json
 from datetime import datetime, timezone
 
+from monitor.market_intelligence import _recent_oi_snapshots
+from monitor.leading_signals import _recent_oi_snapshots as _recent_leading_oi_snapshots
+from monitor.profit_protection import _recent_oi_snapshots as _recent_profit_oi_snapshots
 from monitor.market_intelligence import (
     analyze_technical, analyze_liquidity, analyze_futures, build_market_reports, technical_snapshot, _swing_levels, analyze_liquidations
 )
@@ -106,6 +109,25 @@ class MarketSpecialistTests(unittest.TestCase):
 
     def test_futures_requires_fresh_ticker(self):
         self.assertEqual(analyze_futures({})["status"], "INSUFFICIENT_DATA")
+
+    def test_futures_oi_window_rejects_stale_and_future_snapshots(self):
+        now = now_ms()
+        stale = [{"observed_at_ms": now - 2 * 60 * 60 * 1000, "open_interest": 100},
+                 {"observed_at_ms": now - 2 * 60 * 60 * 1000 + 60_000, "open_interest": 120}]
+        future = [{"observed_at_ms": now - 60_000, "open_interest": 100},
+                  {"observed_at_ms": now + 60_000, "open_interest": 120}]
+        self.assertEqual(_recent_oi_snapshots(stale), [])
+        self.assertEqual(_recent_oi_snapshots(future), [])
+        self.assertEqual(_recent_leading_oi_snapshots(stale), [])
+        self.assertEqual(_recent_profit_oi_snapshots(stale), [])
+
+    def test_futures_oi_window_keeps_recent_comparable_snapshots(self):
+        now = now_ms()
+        rows = [{"observed_at_ms": now - 10 * 60_000, "open_interest": 100},
+                {"observed_at_ms": now - 60_000, "open_interest": 102}]
+        self.assertEqual(len(_recent_oi_snapshots(rows)), 2)
+        self.assertEqual(len(_recent_leading_oi_snapshots(rows)), 2)
+        self.assertEqual(len(_recent_profit_oi_snapshots(rows)), 2)
 
     def test_market_report_set_has_expected_specialists(self):
         reports = build_market_reports({})
