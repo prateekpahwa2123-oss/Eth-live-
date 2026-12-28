@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 from .market_store import MarketStore
 
-BASE = "https://www.deribit.com/api/v2/public/"
+BASE = "https://www.deribit.com/api/v2/"
 
 
 def _get(method, params, timeout=8):
