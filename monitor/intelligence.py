@@ -161,7 +161,11 @@ def build_intelligence(instruments, trades, history, market_context=None):
     if any("ETF flows" in limitation for report in reports for limitation in report.get("limitations", [])):
         missing_critical.append("ETF / exchange-flow / macro confirmation")
     directional_score = None
-    if len(available) < 3 or missing_critical:
+    if review["report"]["status"] == "CONFLICT":
+        verdict = "NO RELIABLE SIGNAL"
+        confidence = "LOW"
+        reason = "Unresolved specialist challenges detected; directional consensus is vetoed until the conflicting evidence is reconciled."
+    elif len(available) < 3 or missing_critical:
         verdict = "NO RELIABLE SIGNAL"
         confidence = "LOW"
         reason = "Independent confirmation feeds are missing; options evidence alone is insufficient."
