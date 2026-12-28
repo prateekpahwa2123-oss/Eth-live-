@@ -435,7 +435,7 @@ with tab_options:
                         "distance_pct": st.column_config.NumberColumn("From spot", format="%+.2f%%"),
                         "buy_aggressor_usd": st.column_config.NumberColumn("Buy aggressor USD", format="$%.0f"),
                         "sell_aggressor_usd": st.column_config.NumberColumn("Sell aggressor USD", format="$%.0f"),
-                        "net_aggressor_usd": st.column_config.NumberColumn("Net aggressor USD", format="%+$,.0f"),
+                        "net_aggressor_usd": st.column_config.NumberColumn("Net aggressor USD", format="$%+.0f"),
                         "activity_notional_usd": st.column_config.NumberColumn("Total activity USD", format="$%.0f"),
                         "buy_aggressor_share_pct": st.column_config.NumberColumn("Buy share", format="%.1f%%"),
                         "oi_change_pct": st.column_config.NumberColumn("OI change", format="%+.2f%%"),
