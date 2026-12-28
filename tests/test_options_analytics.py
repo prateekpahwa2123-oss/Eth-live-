@@ -1,6 +1,6 @@
 import unittest
 
-from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry
+from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike
 
 
 class OptionsAnalyticsTests(unittest.TestCase):
@@ -29,6 +29,17 @@ class OptionsAnalyticsTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["atm_iv"], 51)
         self.assertEqual(result[0]["risk_reversal_25d"], -5)
+
+    def test_gamma_concentration_is_unsigned_and_ranked(self):
+        rows = [
+            {"expiry": "30DEC26", "strike": 2000, "option_type": "C", "open_interest": 10, "gamma": 0.1},
+            {"expiry": "30DEC26", "strike": 2000, "option_type": "P", "open_interest": 5, "gamma": 0.2},
+            {"expiry": "30DEC26", "strike": 2100, "option_type": "C", "open_interest": 20, "gamma": 0.05},
+        ]
+        result = gamma_concentration_by_strike(rows, spot=2000)
+        self.assertEqual(result[0]["strike"], 2000)
+        self.assertEqual(result[0]["total_gamma_oi"], 2.0)
+        self.assertEqual(result[0]["distance_pct"], 0.0)
 
     def test_empty_invalid_or_one_sided_chain_returns_no_estimate(self):
         self.assertEqual(max_pain_by_expiry([], spot=2000), [])
