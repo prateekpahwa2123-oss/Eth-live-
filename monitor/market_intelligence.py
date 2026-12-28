@@ -311,10 +311,37 @@ def analyze_spot_macro(context):
     return _report("Spot & macro", "PARTIAL", label, score, evidence, limitations)
 
 
+def analyze_liquidations(context):
+    data = context.get("liquidations") or {}
+    last_event = data.get("last_event_ms")
+    if not last_event or not _fresh(last_event, 300):
+        return _report("Liquidation intelligence", "INSUFFICIENT_DATA",
+                       limitations=["No fresh Binance ETHUSDT futures liquidation events in the last five minutes."])
+    buy = float(data.get("buy_usd") or 0)
+    sell = float(data.get("sell_usd") or 0)
+    count = int(data.get("event_count") or 0)
+    if count <= 0:
+        return _report("Liquidation intelligence", "INSUFFICIENT_DATA")
+    if buy > sell * 1.15:
+        bias = "SHORT LIQUIDATIONS DOMINANT"
+    elif sell > buy * 1.15:
+        bias = "LONG LIQUIDATIONS DOMINANT"
+    else:
+        bias = "BALANCED LIQUIDATION FLOW"
+    return _report("Liquidation intelligence", "PARTIAL", bias, 0.0,
+                   [f"Forced-buy notional (short positions liquidated) · 60m: ${buy:,.0f}",
+                    f"Forced-sell notional (long positions liquidated) · 60m: ${sell:,.0f}",
+                    f"Observed Binance liquidation events · 60m: {count}"],
+                   ["Binance USD-M ETHUSDT is one venue and the public force-order stream is a sampled event feed, not all-market liquidation volume.",
+                    "Liquidation imbalance is descriptive and is not used as a standalone bullish/bearish score.",
+                    "Price-level bins are not a full liquidation heatmap or prediction of future liquidation clusters."])
+
+
 def build_market_reports(context):
     return {
         "technical": analyze_technical(context),
         "liquidity": analyze_liquidity(context),
         "futures": analyze_futures(context),
         "spot_macro": analyze_spot_macro(context),
+        "liquidations": analyze_liquidations(context),
     }
