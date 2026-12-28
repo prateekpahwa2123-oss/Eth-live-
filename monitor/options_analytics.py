@@ -95,3 +95,30 @@ def volatility_surface_by_expiry(instruments):
             "contracts_used": len(rows),
         })
     return output
+
+
+
+def gamma_concentration_by_strike(instruments, spot=None, limit=15):
+    """Rank unsigned gamma × OI concentration; this is not dealer GEX."""
+    grouped = {}
+    for row in instruments or []:
+        expiry = row.get("expiry")
+        side = (row.get("option_type") or "").upper()
+        try:
+            strike = float(row.get("strike"))
+            oi = float(row.get("open_interest") or 0)
+            gamma = abs(float(row.get("gamma") or 0))
+        except (TypeError, ValueError):
+            continue
+        if not expiry or side not in ("C", "P") or strike <= 0 or oi <= 0 or gamma <= 0:
+            continue
+        key = (expiry, strike)
+        item = grouped.setdefault(key, {"expiry": expiry, "strike": strike, "call_gamma_oi": 0.0, "put_gamma_oi": 0.0})
+        item["call_gamma_oi" if side == "C" else "put_gamma_oi"] += gamma * oi
+
+    output = []
+    for item in grouped.values():
+        item["total_gamma_oi"] = item["call_gamma_oi"] + item["put_gamma_oi"]
+        item["distance_pct"] = ((item["strike"] / float(spot)) - 1) * 100 if spot else None
+        output.append(item)
+    return sorted(output, key=lambda item: item["total_gamma_oi"], reverse=True)[:limit]
