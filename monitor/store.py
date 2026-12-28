@@ -120,6 +120,33 @@ class Store:
         # Underlying price is refreshed from ticker underlying_price and stored in meta status in later versions.
         return {"tracked_count": len(rows), "underlying_price": under, "bias": bias, "bias_reason": reason}
 
+
+    def get_recent_trades(self, limit=100):
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT * FROM trades ORDER BY trade_timestamp DESC LIMIT ?",
+                (limit,)
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_trade_activity(self, minutes=60):
+        with self.connect() as c:
+            rows = c.execute("""
+                SELECT instrument,
+                       COUNT(*) AS trade_count,
+                       SUM(CASE WHEN lower(direction)='buy' THEN 1 ELSE 0 END) AS buy_count,
+                       SUM(CASE WHEN lower(direction)='sell' THEN 1 ELSE 0 END) AS sell_count,
+                       SUM(CASE WHEN lower(direction)='buy' THEN amount*price ELSE 0 END) AS buy_premium_eth,
+                       SUM(CASE WHEN lower(direction)='sell' THEN amount*price ELSE 0 END) AS sell_premium_eth,
+                       SUM(CASE WHEN lower(direction)='buy' THEN usd_size ELSE 0 END) AS buy_usd,
+                       SUM(CASE WHEN lower(direction)='sell' THEN usd_size ELSE 0 END) AS sell_usd
+                FROM trades
+                WHERE julianday(received_at) >= julianday('now', ?)
+                GROUP BY instrument
+                ORDER BY (buy_usd + sell_usd) DESC
+            """, (f"-{int(minutes)} minutes",)).fetchall()
+            return [dict(r) for r in rows]
+
 def parse_instrument(name):
     # Deribit option format: ETH-27DEC26-2000-C
     try:
