@@ -61,5 +61,18 @@ class IntelligenceTests(unittest.TestCase):
         self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
 
 
+    def test_controller_exposes_eight_specialists_plus_independent_review(self):
+        result = build_intelligence([], [], [])
+        names = {report["agent"] for report in result["reports"]}
+        expected_specialists = {
+            "Options positioning", "Trade flow", "Technical analysis",
+            "Liquidity intelligence", "Futures & leverage", "Volatility",
+            "Spot & macro", "Liquidation intelligence",
+        }
+        self.assertTrue(expected_specialists.issubset(names))
+        self.assertIn("Independent risk & verification", names)
+        self.assertEqual(len(expected_specialists), 8)
+
+
 if __name__ == "__main__":
     unittest.main()
