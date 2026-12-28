@@ -47,7 +47,7 @@ class MarketSpecialistTests(unittest.TestCase):
 
     def test_market_report_set_has_three_independent_modules(self):
         reports = build_market_reports({})
-        self.assertEqual(set(reports), {"technical", "liquidity", "futures"})
+        self.assertEqual(set(reports), {"technical", "liquidity", "futures", "spot_macro"})
         self.assertTrue(all(x["status"] == "INSUFFICIENT_DATA" for x in reports.values()))
 
 
