@@ -428,7 +428,7 @@ with tab_options:
             )
             st.caption("This ranks unsigned gamma concentration from exchange Greeks and OI. Dealer long/short gamma and net GEX cannot be identified from public OI alone.")
     if not df_all.empty:
-        st.subheader("Strike-level positioning clues · last 60m + retained OI/IV")
+        st.subheader("Strike-level positioning clues · last 60m flow + fresh OI/IV")
         flow_rows = rank_strike_flow(instruments, trade_activity, option_history, spot, limit=500)
         if flow_rows:
             inside_rows = [row for row in flow_rows if row.get("distance_pct") is None or abs(row["distance_pct"]) <= STRIKE_BAND_PCT * 100]
@@ -458,7 +458,7 @@ with tab_options:
                                  use_container_width=True, hide_index=True)
         else:
             st.info("Waiting for sufficient option aggressor activity to rank strikes.")
-        st.caption("Ranked by observed aggressor activity and retained OI/IV changes. Buy share is the observed aggressor split, not a buyer-versus-writer probability. OI build means both sides may be opening; these labels do not prove who opened, wrote or closed a position.")
+        st.caption("Ranked by observed aggressor activity and OI/IV observations from the last 60 minutes; the newest OI/IV sample must be no older than 3 minutes. Buy share is the observed aggressor split, not a buyer-versus-writer probability. OI build means both sides may be opening; these labels do not prove who opened, wrote or closed a position.")
 
     if df_all.empty:
         st.info("Waiting for the first Deribit ticker snapshots.")
