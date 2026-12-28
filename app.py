@@ -5,7 +5,7 @@ import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 
 from monitor.store import Store
-from monitor.config import DB_PATH, ALERTS_LIMIT
+from monitor.config import DB_PATH, ALERTS_LIMIT, STRIKE_BAND_PCT
 from monitor.worker import start_worker
 from monitor.intelligence import build_intelligence
 from monitor.market_store import MarketStore
@@ -222,7 +222,7 @@ with hright:
     st.markdown(
         f'<div style="text-align:right;padding-top:12px"><span class="pill">'
         f'{"● LIVE FEED CONNECTED" if connected else "● FEED DISCONNECTED"}'
-        f'</span><div class="subtle" style="margin-top:8px">Auto refresh · 3 seconds</div></div>',
+        f'</span><div class="subtle" style="margin-top:8px">Auto refresh · 15 seconds</div></div>',
         unsafe_allow_html=True,
     )
 
@@ -431,8 +431,8 @@ with tab_options:
         st.subheader("Strike-level positioning clues · last 60m + retained OI/IV")
         flow_rows = rank_strike_flow(instruments, trade_activity, option_history, spot, limit=500)
         if flow_rows:
-            inside_rows = [row for row in flow_rows if row.get("distance_pct") is None or abs(row["distance_pct"]) <= 10]
-            outside_rows = [row for row in flow_rows if row.get("distance_pct") is not None and abs(row["distance_pct"]) > 10]
+            inside_rows = [row for row in flow_rows if row.get("distance_pct") is None or abs(row["distance_pct"]) <= STRIKE_BAND_PCT * 100]
+            outside_rows = [row for row in flow_rows if row.get("distance_pct") is not None and abs(row["distance_pct"]) > STRIKE_BAND_PCT * 100]
             flow_df = pd.DataFrame(inside_rows)
             if not flow_df.empty:
                 st.dataframe(
@@ -451,9 +451,9 @@ with tab_options:
                     },
                 )
             else:
-                st.info("No ranked contracts currently fall inside the default ±10% spot band.")
+                st.info(f"No ranked contracts currently fall inside the default ±{STRIKE_BAND_PCT * 100:.0f}% spot band.")
             if outside_rows:
-                with st.expander(f"Other active strikes outside ±10% ({len(outside_rows)})"):
+                with st.expander(f"Other active strikes outside ±{STRIKE_BAND_PCT * 100:.0f}% ({len(outside_rows)}):"):
                     st.dataframe(pd.DataFrame(outside_rows).drop(columns=["rank_score"]),
                                  use_container_width=True, hide_index=True)
         else:
@@ -469,7 +469,7 @@ with tab_options:
         with sort_col:
             sort_by = st.selectbox("Rank strikes by", ["Strike", "Open interest", "OI increase", "OI decrease", "Net buy premium", "Net sell premium", "Volume", "Mark IV"], index=0)
         view = df_all.copy()
-        show_all_strikes = st.checkbox("Show all monitored strikes", value=False, help="By default, show strikes within ±10% of the latest ETH index price. All subscribed strikes remain stored.")
+        show_all_strikes = st.checkbox("Show all monitored strikes", value=False, help=f"By default, show strikes within ±{STRIKE_BAND_PCT * 100:.0f}% of the latest ETH index price. All subscribed strikes remain stored.")
         if bucket == "Nearest 1 day":
             view = view[view["days_to_expiry"].between(0, 1, inclusive="both")]
         elif bucket == "Nearest 2 days":
@@ -482,15 +482,15 @@ with tab_options:
             view = view[view["expiry_date"].apply(is_monthly_expiry)]
         expiry_view = view.copy()
         if spot and not show_all_strikes:
-            view = view[view["strike"].between(float(spot) * 0.90, float(spot) * 1.10)]
+            view = view[view["strike"].between(float(spot) * (1 - STRIKE_BAND_PCT), float(spot) * (1 + STRIKE_BAND_PCT))]
             outside = expiry_view[~expiry_view.index.isin(view.index)]
-            with st.expander(f"Other monitored strikes outside ±10% ({len(outside)})"):
+            with st.expander(f"Other monitored strikes outside ±{STRIKE_BAND_PCT * 100:.0f}% ({len(outside)}):"):
                 if outside.empty:
                     st.caption("No outside-band strikes in this expiry bucket.")
                 else:
                     st.dataframe(outside[["instrument", "expiry", "option_side", "strike", "open_interest", "volume", "mark_iv"]], use_container_width=True, hide_index=True)
         if view.empty:
-            st.warning("No contracts in this bucket are currently present inside the default ±10% strike band. Enable all monitored strikes to inspect the rest.")
+            st.warning(f"No contracts in this bucket are currently present inside the default ±{STRIKE_BAND_PCT * 100:.0f}% strike band. Enable all monitored strikes to inspect the rest.")
         else:
             sort_key = {
                 "Strike": "strike", "Open interest": "open_interest",
