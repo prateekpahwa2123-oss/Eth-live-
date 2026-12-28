@@ -132,7 +132,6 @@ def technical_snapshot(context):
         result["vwap_24h"] = vwap_num / vwap_den
 
     frame_15m = _aggregate_candles(candles, 15)
-    closed_cutoff = now_ms - 15 * 60_000
     recent_15m = [
         x for x in frame_15m
         if int(x.get("tick_ms") or 0) >= now_ms - 24 * 60 * 60 * 1000
