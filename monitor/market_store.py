@@ -93,6 +93,12 @@ class MarketStore:
             return False
         bucket = observed - observed % 300_000
         with self.connect() as db:
+            existing = db.execute(
+                "SELECT observed_at_ms FROM controller_snapshots WHERE bucket_ms=?",
+                (bucket,),
+            ).fetchone()
+            if existing and observed - int(existing["observed_at_ms"]) < 60_000:
+                return False
             db.execute("""INSERT INTO controller_snapshots
               (bucket_ms,observed_at_ms,spot_price,verdict,directional_score,
                confidence,independent_domains,missing_feeds)
