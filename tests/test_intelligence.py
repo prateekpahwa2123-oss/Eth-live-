@@ -1,6 +1,6 @@
 import unittest
 
-from monitor.intelligence import build_intelligence, analyze_trade_flow
+from monitor.intelligence import build_intelligence, analyze_trade_flow, analyze_options_positioning
 
 
 class IntelligenceTests(unittest.TestCase):
@@ -36,6 +36,21 @@ class IntelligenceTests(unittest.TestCase):
         result = build_intelligence([], [], [], context)
         self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
         self.assertIn("ETF / exchange-flow / BTC / macro confirmation", result["missing_critical_feeds"])
+
+    def test_options_oi_change_is_weighted_by_starting_open_interest(self):
+        instruments = [
+            {"instrument": "ETH-30DEC26-2000-C", "option_type": "C"},
+            {"instrument": "ETH-30DEC26-2100-C", "option_type": "C"},
+        ]
+        history = [
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 1, "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 2, "open_interest": 200, "mark_iv": 51},
+            {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": 1, "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": 2, "open_interest": 100, "mark_iv": 50},
+        ]
+        report = analyze_options_positioning(instruments, [], history)
+        self.assertEqual(report["status"], "PARTIAL")
+        self.assertTrue(any("Aggregate call OI change proxy: +50.00%" in x for x in report["evidence"]))
 
     def test_options_only_does_not_create_directional_controller_verdict(self):
         result = build_intelligence(
