@@ -87,6 +87,9 @@ class MarketStore:
         with self.connect() as db:
             ticker = db.execute("""SELECT * FROM market_snapshots
               WHERE instrument='ETH-PERPETUAL' ORDER BY observed_at_ms DESC LIMIT 1""").fetchone()
+            snapshots = db.execute("""SELECT * FROM market_snapshots
+              WHERE instrument='ETH-PERPETUAL' AND observed_at_ms>=?
+              ORDER BY observed_at_ms""", (cutoff,)).fetchall()
             book = db.execute("""SELECT * FROM orderbook_snapshots
               WHERE instrument='ETH-PERPETUAL' ORDER BY observed_at_ms DESC LIMIT 1""").fetchone()
             candles = db.execute("""SELECT * FROM eth_candles
@@ -94,6 +97,7 @@ class MarketStore:
               AND tick_ms>=? ORDER BY tick_ms""", (cutoff,)).fetchall()
             status = db.execute("SELECT * FROM market_feed_status").fetchall()
         return {"ticker": dict(ticker) if ticker else None,
+                "snapshots": [dict(x) for x in snapshots],
                 "orderbook": dict(book) if book else None,
                 "candles": [dict(x) for x in candles],
                 "feed_status": [dict(x) for x in status]}
