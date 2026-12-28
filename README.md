@@ -22,6 +22,7 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 - The dashboard defaults to strikes within ±10% of the ETH index and keeps other subscribed strikes available in a collapsed section.
 - The Technical tab charts the Deribit ETH perpetual 1m feed and derives 5m/15m candles, EMA20/EMA50, RSI14 and a rolling 24h candle-volume VWAP estimate.
 - The options chain compares each contract's first and latest retained OI/IV snapshots (up to 24h) and can rank OI increases or decreases without assigning buyer/writer identity.
+- The options view calculates a tracked-chain max-pain estimate and put/call OI ratio per expiry, explicitly excluding untracked exchange contracts and avoiding dealer-inventory claims.
 
 ## Data coverage still incomplete
 
