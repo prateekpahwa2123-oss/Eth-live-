@@ -49,6 +49,19 @@ class MarketSpecialistTests(unittest.TestCase):
         self.assertEqual(report["bias"], "BUY-AGGRESSOR SPOT")
         self.assertTrue(any("ETF flows" in x for x in report["limitations"]))
 
+    def test_spot_macro_adds_fresh_btc_eth_return_correlation(self):
+        from monitor.market_intelligence import analyze_spot_macro
+        base = now_ms() - 99 * 60_000
+        eth, btc = [], []
+        for i in range(100):
+            close = 2000 + i * 1.7 + (i % 4) * 0.2
+            tick = base + i * 60_000
+            eth.append({"tick_ms": tick, "close": close})
+            btc.append({"tick_ms": tick, "close": close * 30})
+        report = analyze_spot_macro({"candles": eth, "btc_candles": btc})
+        self.assertEqual(report["status"], "PARTIAL")
+        self.assertTrue(any("BTC/ETH 1m return correlation" in x for x in report["evidence"]))
+
     def test_futures_requires_fresh_ticker(self):
         self.assertEqual(analyze_futures({})["status"], "INSUFFICIENT_DATA")
 
