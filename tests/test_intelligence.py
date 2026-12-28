@@ -104,7 +104,7 @@ class IntelligenceTests(unittest.TestCase):
         history = [
             {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now_ms() - 60_000, "open_interest": 100, "mark_iv": 50},
             {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now_ms(), "open_interest": 200, "mark_iv": 51},
-            {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": 1, "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": now_ms() - 60_000, "open_interest": 100, "mark_iv": 50},
             {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": now_ms(), "open_interest": 100, "mark_iv": 50},
         ]
         report = analyze_options_positioning(instruments, [], history)
