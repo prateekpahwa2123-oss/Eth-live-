@@ -26,6 +26,7 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 - It also identifies nearby 15m pivot swing support/resistance levels from the retained 24h candle window; these are technical reference levels, not institutional liquidity pools.
 - The options chain compares each contract's first and latest retained OI/IV snapshots (up to 24h) and can rank OI increases or decreases without assigning buyer/writer identity.
 - The options view calculates a tracked-chain max-pain estimate and put/call OI ratio per expiry, explicitly excluding untracked exchange contracts and avoiding dealer-inventory claims.
+- It ranks unsigned gamma × OI concentration by strike using public exchange Greeks; this is not dealer net GEX because position direction is not observable.
 
 ## Data coverage still incomplete
 
