@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from datetime import datetime, timezone
 
 from monitor.market_store import MarketStore
 
@@ -19,7 +20,7 @@ class SpotTradePersistenceTests(unittest.TestCase):
     def test_spot_trade_inserts_are_idempotent(self):
         with tempfile.TemporaryDirectory() as folder:
             store = MarketStore(os.path.join(folder, "market.sqlite"))
-            trade = {"a": 201, "T": 1700000000000, "p": "2000", "q": "0.5", "m": False}
+            trade = {"a": 201, "T": int(datetime.now(timezone.utc).timestamp() * 1000), "p": "2000", "q": "0.5", "m": False}
             store.save_spot_trades([trade, trade])
             self.assertEqual(store.latest_spot_agg_id(), 201)
             context = store.context(hours=48)
