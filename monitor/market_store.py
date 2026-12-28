@@ -21,7 +21,7 @@ class MarketStore:
             CREATE TABLE IF NOT EXISTS orderbook_snapshots (
               id INTEGER PRIMARY KEY AUTOINCREMENT, observed_at_ms INTEGER NOT NULL,
               instrument TEXT NOT NULL, bid_depth_usd REAL, ask_depth_usd REAL,
-              imbalance REAL, spread_bps REAL);
+              imbalance REAL, spread_bps REAL, levels_json TEXT);
             CREATE INDEX IF NOT EXISTS idx_book_time ON orderbook_snapshots(instrument, observed_at_ms);
             CREATE TABLE IF NOT EXISTS eth_candles (
               instrument TEXT NOT NULL, resolution TEXT NOT NULL, tick_ms INTEGER NOT NULL,
@@ -50,6 +50,9 @@ class MarketStore:
               return_12h REAL, hit_12h INTEGER, evaluated_12h_ms INTEGER,
               return_24h REAL, hit_24h INTEGER, evaluated_24h_ms INTEGER);
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(orderbook_snapshots)").fetchall()}
+            if "levels_json" not in columns:
+                db.execute("ALTER TABLE orderbook_snapshots ADD COLUMN levels_json TEXT")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -78,8 +81,10 @@ class MarketStore:
         spread = ((float(ask) - float(bid)) / mid * 10000) if mid else None
         with self.connect() as db:
             db.execute("""INSERT INTO orderbook_snapshots
-              (observed_at_ms,instrument,bid_depth_usd,ask_depth_usd,imbalance,spread_bps)
-              VALUES(?,?,?,?,?,?)""", (now, instrument, bid_usd, ask_usd, imbalance, spread))
+              (observed_at_ms,instrument,bid_depth_usd,ask_depth_usd,imbalance,spread_bps,levels_json)
+              VALUES(?,?,?,?,?,?,?)""",
+              (now, instrument, bid_usd, ask_usd, imbalance, spread,
+               json.dumps({"bids": bids, "asks": asks})))
 
     def save_controller_snapshot(self, observed_at_ms, spot_price, verdict,
                                  directional_score=None, confidence="LOW",
