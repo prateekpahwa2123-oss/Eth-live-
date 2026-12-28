@@ -1,8 +1,7 @@
-import asyncio
 import unittest
 from datetime import datetime, timezone
 
-from monitor.engine import DeribitMonitor
+from monitor.instrument_selection import choose_instruments
 
 
 class InstrumentSelectionTests(unittest.TestCase):
@@ -17,8 +16,7 @@ class InstrumentSelectionTests(unittest.TestCase):
                 "expiration_timestamp": timestamp,
                 "is_active": True,
             })
-        monitor = object.__new__(DeribitMonitor)
-        chosen = asyncio.run(monitor.choose_instruments(items))
+        chosen = choose_instruments(items, max_expiries=8)
         chosen_names = {item["instrument_name"] for item in chosen}
         self.assertIn("ETH-9-C", chosen_names)
         self.assertNotIn("ETH-8-C", chosen_names)
