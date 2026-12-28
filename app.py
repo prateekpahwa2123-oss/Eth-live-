@@ -238,11 +238,15 @@ with tab_options:
     else:
         filter_col, sort_col = st.columns([1.2, 1])
         with filter_col:
-            bucket = st.selectbox("Expiry bucket", ["All tracked", "Near 7 days", "Weekly", "Monthly"], index=0)
+            bucket = st.selectbox("Expiry bucket", ["All tracked", "Nearest 1 day", "Nearest 2 days", "Near 7 days", "Weekly", "Monthly"], index=0)
         with sort_col:
             sort_by = st.selectbox("Rank strikes by", ["Strike", "Open interest", "Volume", "Mark IV"], index=0)
         view = df_all.copy()
-        if bucket == "Near 7 days":
+        if bucket == "Nearest 1 day":
+            view = view[view["days_to_expiry"].between(0, 1, inclusive="both")]
+        elif bucket == "Nearest 2 days":
+            view = view[view["days_to_expiry"].between(0, 2, inclusive="both")]
+        elif bucket == "Near 7 days":
             view = view[view["days_to_expiry"].between(0, 7, inclusive="both")]
         elif bucket == "Weekly":
             view = view[view["expiry_date"].apply(lambda x: bool(x and x.weekday() == 4))]
