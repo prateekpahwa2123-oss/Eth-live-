@@ -1,6 +1,11 @@
 import unittest
+from datetime import datetime, timezone
 
 from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike, rank_strike_flow
+
+
+def now_ms():
+    return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
 class OptionsAnalyticsTests(unittest.TestCase):
@@ -60,10 +65,11 @@ class OptionsAnalyticsTests(unittest.TestCase):
             "instrument": "ETH-30DEC26-2000-C",
             "buy_usd": 80000, "sell_usd": 20000,
         }]
+        now = now_ms()
         history = [
-            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 1,
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now - 60_000,
              "open_interest": 100, "mark_iv": 50},
-            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 2,
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now,
              "open_interest": 110, "mark_iv": 53},
         ]
         rows = rank_strike_flow(instruments, activity, history, spot=1980)
@@ -74,6 +80,29 @@ class OptionsAnalyticsTests(unittest.TestCase):
         self.assertEqual(rows[0]["iv_change"], 3)
         self.assertNotIn("buyer", rows[0]["signal"].lower())
         self.assertEqual(rows[0]["evidence_quality"], "STRONG OBSERVATIONAL EVIDENCE")
+
+    def test_strike_flow_ignores_stale_and_future_oi_iv_history(self):
+        now = now_ms()
+        instrument = [{"instrument": "ETH-30DEC26-2000-C", "expiry": "30DEC26",
+                       "strike": 2000, "option_type": "C"}]
+        activity = [{"instrument": "ETH-30DEC26-2000-C", "buy_usd": 80000, "sell_usd": 20000}]
+        stale = [
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now - 2 * 60 * 60 * 1000,
+             "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now - 2 * 60 * 60 * 1000 + 60_000,
+             "open_interest": 110, "mark_iv": 53},
+        ]
+        future = [
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now - 60_000,
+             "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now + 60_000,
+             "open_interest": 110, "mark_iv": 53},
+        ]
+        for history in (stale, future):
+            rows = rank_strike_flow(instrument, activity, history, spot=2000)
+            self.assertEqual(rows[0]["signal"], "FLOW ONLY · OI HISTORY INSUFFICIENT")
+            self.assertIsNone(rows[0]["oi_change_pct"])
+            self.assertIsNone(rows[0]["iv_change"])
 
     def test_strike_flow_marks_missing_oi_history_as_flow_only(self):
         rows = rank_strike_flow(
