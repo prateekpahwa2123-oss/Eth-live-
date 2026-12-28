@@ -26,14 +26,20 @@ def _ema(values, period):
 
 
 def _rsi(values, period=14):
+    """Wilder-smoothed RSI, seeded with the first period of price changes."""
     if len(values) <= period:
         return None
     changes = [values[i] - values[i - 1] for i in range(1, len(values))]
-    gains = sum(max(x, 0) for x in changes[-period:]) / period
-    losses = sum(max(-x, 0) for x in changes[-period:]) / period
-    if losses == 0:
-        return 100.0 if gains else 50.0
-    rs = gains / losses
+    gains = [max(change, 0.0) for change in changes]
+    losses = [max(-change, 0.0) for change in changes]
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+    for gain, loss in zip(gains[period:], losses[period:]):
+        avg_gain = ((avg_gain * (period - 1)) + gain) / period
+        avg_loss = ((avg_loss * (period - 1)) + loss) / period
+    if avg_loss == 0:
+        return 100.0 if avg_gain else 50.0
+    rs = avg_gain / avg_loss
     return 100 - 100 / (1 + rs)
 
 
