@@ -10,6 +10,27 @@ class IntelligenceTests(unittest.TestCase):
         self.assertEqual(result["confidence"], "LOW")
         self.assertIn("Technical analysis", result["missing_critical_feeds"])
 
+    def test_unresolved_specialist_conflict_vetoes_directional_verdict(self):
+        from unittest.mock import patch
+        conflict = {
+            "report": {
+                "agent": "Independent risk & verification",
+                "status": "CONFLICT",
+                "bias": "CONFLICTS DETECTED",
+                "score": 0.0,
+                "evidence": ["Unresolved specialist disagreement"],
+                "limitations": [],
+            },
+            "challenges": [{"resolution": "UNRESOLVED"}],
+            "independent_domains_reviewed": [],
+            "specialists_reviewed": [],
+        }
+        with patch("monitor.intelligence.review_specialists", return_value=conflict):
+            result = build_intelligence([], [], [])
+        self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
+        self.assertEqual(result["confidence"], "LOW")
+        self.assertIn("Unresolved specialist challenges", result["reason"])
+
     def test_trade_flow_reports_aggressor_share_without_claiming_position_opening(self):
         result = analyze_trade_flow([
             {"direction": "buy", "usd_size": 3000},
