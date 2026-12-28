@@ -230,6 +230,24 @@ with tab_intel:
     m3.metric("BOOK IMBALANCE", f"{float(book['imbalance']):+.1%}" if book.get("imbalance") is not None else "—")
     m4.metric("ETH 1M CANDLES", f"{len(market_context.get('candles') or []):,}")
     m5.metric("BTC 1M CANDLES", f"{len(market_context.get('btc_candles') or []):,}")
+    liquidation = market_context.get("liquidations") or {}
+    st.subheader("Binance USD-M forced-liquidation tape · 60 minutes")
+    liq1, liq2, liq3 = st.columns(3)
+    liq1.metric("FORCED BUY · SHORTS LIQUIDATED", f"${float(liquidation.get('buy_usd') or 0):,.0f}")
+    liq2.metric("FORCED SELL · LONGS LIQUIDATED", f"${float(liquidation.get('sell_usd') or 0):,.0f}")
+    liq3.metric("OBSERVED EVENTS", f"{int(liquidation.get('event_count') or 0):,}")
+    liquidation_bins = market_context.get("liquidation_bins") or []
+    if liquidation_bins:
+        st.dataframe(pd.DataFrame(liquidation_bins), use_container_width=True, hide_index=True,
+                     column_config={
+                         "price_bucket": st.column_config.NumberColumn("ETH price bin", format="$%.0f"),
+                         "buy_usd": st.column_config.NumberColumn("Forced-buy notional", format="$%.0f"),
+                         "sell_usd": st.column_config.NumberColumn("Forced-sell notional", format="$%.0f"),
+                         "event_count": "Events",
+                     })
+    else:
+        st.caption("No Binance ETHUSDT forced-liquidation events retained in the last hour.")
+    st.caption("This is Binance USD-M's public ETHUSDT force-order stream, not total-market liquidations or a predictive liquidation heatmap.")
 
 with tab_overview:
     st.subheader("Market snapshot")
