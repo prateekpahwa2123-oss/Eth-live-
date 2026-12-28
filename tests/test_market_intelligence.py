@@ -74,8 +74,9 @@ class MarketSpecialistTests(unittest.TestCase):
             eth.append({"tick_ms": tick, "close": close})
             btc.append({"tick_ms": tick, "close": close * 30})
         report = analyze_spot_macro({"candles": eth, "btc_candles": btc})
-        self.assertEqual(report["status"], "PARTIAL")
+        self.assertEqual(report["status"], "INSUFFICIENT_DATA")
         self.assertTrue(any("BTC/ETH 1m return correlation" in x for x in report["evidence"]))
+        self.assertTrue(any("not a directional ETH signal" in x for x in report["limitations"]))
 
     def test_liquidation_tape_is_descriptive_not_directional_score(self):
         report = analyze_liquidations({"liquidations": {
