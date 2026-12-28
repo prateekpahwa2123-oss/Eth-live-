@@ -421,7 +421,7 @@ with tab_options:
             st.caption("This ranks unsigned gamma concentration from exchange Greeks and OI. Dealer long/short gamma and net GEX cannot be identified from public OI alone.")
     if not df_all.empty:
         st.subheader("Strike-level positioning clues · last 60m + retained OI/IV")
-        flow_rows = rank_strike_flow(instruments, trade_activity, option_history, spot, limit=40)
+        flow_rows = rank_strike_flow(instruments, trade_activity, option_history, spot, limit=500)
         if flow_rows:
             inside_rows = [row for row in flow_rows if row.get("distance_pct") is None or abs(row["distance_pct"]) <= 10]
             outside_rows = [row for row in flow_rows if row.get("distance_pct") is not None and abs(row["distance_pct"]) > 10]
