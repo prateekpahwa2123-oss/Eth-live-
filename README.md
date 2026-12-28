@@ -20,6 +20,7 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 - A separate Binance USD-M ETHUSDT public force-order stream records observed forced-liquidation events and $10 price buckets; this is one-venue sampled tape, not a complete liquidation map.
 - Deterministic specialists cover options positioning, option trade flow, technical indicators, order-book depth, futures/leverage, volatility, spot tape and independent risk review.
 - The controller only considers independent market domains for directional fusion; options-derived modules are not counted as independent confirmation.
+- The dashboard stores one controller snapshot per 5-minute bucket and evaluates later 4h/12h/24h price direction as outcomes accumulate; these hit rates are historical checks, not calibrated probabilities.
 - Conflicting independent specialist scores are surfaced as unresolved challenges rather than averaged into a false consensus.
 - The dashboard defaults to strikes within ±10% of the ETH index and keeps other subscribed strikes available in a collapsed section.
 - The IV view estimates per-expiry ATM IV and 25-delta call-minus-put risk reversal using the nearest available option Greeks.
