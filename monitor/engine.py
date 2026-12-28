@@ -221,7 +221,7 @@ class DeribitMonitor:
                 async with websockets.connect(
                     WS_URL,
                     ping_interval=20,
-                    ping_timeout=20,
+                    ping_timeout=60,
                     close_timeout=5,
                     max_size=2**22,
                 ) as ws:
