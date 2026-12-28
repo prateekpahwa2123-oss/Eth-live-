@@ -74,5 +74,13 @@ class IntelligenceTests(unittest.TestCase):
         self.assertEqual(len(expected_specialists), 8)
 
 
+    def test_controller_returns_early_warning_and_profit_protection_results(self):
+        result = build_intelligence([], [], [])
+        self.assertIn("leading_signal", result)
+        self.assertIn("profit_booking", result)
+        self.assertIn("stage", result["leading_signal"])
+        self.assertIn("book_percent", result["profit_booking"])
+
+
 if __name__ == "__main__":
     unittest.main()
