@@ -88,7 +88,12 @@ intelligence = build_intelligence(instruments, recent_trades, option_history, ma
 now_utc = datetime.now(timezone.utc)
 snapshot_now_ms = int(now_utc.timestamp() * 1000)
 ticker_context = market_context.get("ticker") or {}
-snapshot_price = ticker_context.get("index_price") or summary.get("underlying_price")
+ticker_observed_ms = int(ticker_context.get("observed_at_ms") or 0)
+ticker_age_ms = snapshot_now_ms - ticker_observed_ms
+snapshot_price = (
+    ticker_context.get("index_price")
+    if 0 <= ticker_age_ms <= 90_000 else None
+)
 market_store.save_controller_snapshot(
     snapshot_now_ms, snapshot_price, intelligence["verdict"],
     intelligence.get("directional_score"), intelligence.get("confidence"),
