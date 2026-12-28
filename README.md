@@ -13,12 +13,27 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 ## Intelligence layer currently on the upgrade branch
 
 - Historical option OI/IV snapshots are retained in SQLite; current options analysis remains probabilistic and does not infer buyer/writer identity from OI alone.
-- Public Deribit polling collects ETH perpetual ticker/funding/basis, top-of-book depth snapshots and one-minute perpetual candles.
-- Public Binance ETHUSDT aggregated spot trades are sampled for rolling aggressor-side spot CVD.
+- The options chain combines retained OI/IV changes with 60-minute per-contract buy/sell aggressor premium and supports net-aggressor ranking; these are clues, not position-opening proof.
+- Public Deribit polling collects ETH perpetual ticker/funding/basis, top-of-book depth snapshots and incremental one-minute ETH/BTC perpetual candles (48h bootstrap, then cursor-based updates).
+- Top-20 order-book levels are retained so the liquidity specialist can flag unusually large displayed bid/ask walls relative to typical level size.
+- Public Binance ETHUSDT aggregated spot trades are ingested incrementally by aggregate-trade ID for rolling aggressor-side spot CVD.
+- Deribit BTC-PERPETUAL 1m candles are collected to calculate fresh, timestamp-aligned BTC/ETH return correlation as context (not a directional signal).
+- A separate Binance USD-M ETHUSDT public force-order stream records observed forced-liquidation events and $10 price buckets; this is one-venue sampled tape, not a complete liquidation map.
 - Deterministic specialists cover options positioning, option trade flow, technical indicators, order-book depth, futures/leverage, volatility, spot tape and independent risk review.
 - The controller only considers independent market domains for directional fusion; options-derived modules are not counted as independent confirmation.
+- The dashboard stores one controller snapshot per 5-minute bucket and evaluates later 4h/12h/24h price direction as outcomes accumulate; these hit rates are historical checks, not calibrated probabilities.
 - Conflicting independent specialist scores are surfaced as unresolved challenges rather than averaged into a false consensus.
 - The dashboard defaults to strikes within ±10% of the ETH index and keeps other subscribed strikes available in a collapsed section.
+- The IV view estimates per-expiry ATM IV and 25-delta call-minus-put risk reversal using the nearest available option Greeks.
+- The Technical tab charts the Deribit ETH perpetual 1m feed and derives 5m/15m candles, EMA20/EMA50, RSI14 and a rolling 24h candle-volume VWAP estimate.
+- It also identifies nearby 15m pivot swing support/resistance levels from the retained 24h candle window; these are technical reference levels, not institutional liquidity pools.
+- The options chain compares each contract's first and latest retained OI/IV snapshots (up to 24h) and can rank OI increases or decreases without assigning buyer/writer identity.
+- The options view calculates a tracked-chain max-pain estimate and put/call OI ratio per expiry, explicitly excluding untracked exchange contracts and avoiding dealer-inventory claims.
+- It ranks unsigned gamma × OI concentration by strike using public exchange Greeks; this is not dealer net GEX because position direction is not observable.
+
+## ETH Intelligence completion branch
+
+The `eth-intelligence-completion` branch adds per-strike aggressor/OI/IV evidence ranking, early breakout monitoring against the prior completed range, staged profit-protection warnings, and cross-examination across all eight deterministic specialists. The Streamlit theme is explicitly configured for high-contrast dark mode. These specialists are transparent rule-based analyzers, not autonomous LLM agents; no paid model API is required.
 
 ## Data coverage still incomplete
 
@@ -73,7 +88,7 @@ Copy `.env.example` to `.env` locally, or set environment variables in your host
 |---|---:|---|
 | `DERIBIT_WS_URL` | production WebSocket URL | Deribit endpoint |
 | `DB_PATH` | `data/monitor.sqlite` | SQLite database path |
-| `MAX_EXPIRIES` | `8` | Number of nearest active expiries subscribed |
+| `MAX_EXPIRIES` | `8` | Number of nearest active expiries subscribed, plus the nearest monthly expiry if outside the range |
 | `INSTRUMENT_REFRESH_SECONDS` | `900` | Refresh active instrument list |
 | `MIN_TRADE_USD` | `25000` | Large-trade alert threshold (amount × option price) |
 | `OI_CHANGE_PCT` | `3.0` | OI-change alert threshold between successive ticker snapshots |

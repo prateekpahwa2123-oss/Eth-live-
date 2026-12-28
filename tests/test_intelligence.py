@@ -1,6 +1,6 @@
 import unittest
 
-from monitor.intelligence import build_intelligence, analyze_trade_flow
+from monitor.intelligence import build_intelligence, analyze_trade_flow, analyze_options_positioning
 
 
 class IntelligenceTests(unittest.TestCase):
@@ -35,7 +35,22 @@ class IntelligenceTests(unittest.TestCase):
         }
         result = build_intelligence([], [], [], context)
         self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
-        self.assertIn("ETF / exchange-flow / BTC / macro confirmation", result["missing_critical_feeds"])
+        self.assertIn("ETF / exchange-flow / macro confirmation", result["missing_critical_feeds"])
+
+    def test_options_oi_change_is_weighted_by_starting_open_interest(self):
+        instruments = [
+            {"instrument": "ETH-30DEC26-2000-C", "option_type": "C"},
+            {"instrument": "ETH-30DEC26-2100-C", "option_type": "C"},
+        ]
+        history = [
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 1, "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 2, "open_interest": 200, "mark_iv": 51},
+            {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": 1, "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": 2, "open_interest": 100, "mark_iv": 50},
+        ]
+        report = analyze_options_positioning(instruments, [], history)
+        self.assertEqual(report["status"], "PARTIAL")
+        self.assertTrue(any("Aggregate call OI change proxy: +50.00%" in x for x in report["evidence"]))
 
     def test_options_only_does_not_create_directional_controller_verdict(self):
         result = build_intelligence(
@@ -44,6 +59,27 @@ class IntelligenceTests(unittest.TestCase):
             [],
         )
         self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
+
+
+    def test_controller_exposes_eight_specialists_plus_independent_review(self):
+        result = build_intelligence([], [], [])
+        names = {report["agent"] for report in result["reports"]}
+        expected_specialists = {
+            "Options positioning", "Trade flow", "Technical analysis",
+            "Liquidity intelligence", "Futures & leverage", "Volatility",
+            "Spot & macro", "Liquidation intelligence",
+        }
+        self.assertTrue(expected_specialists.issubset(names))
+        self.assertIn("Independent risk & verification", names)
+        self.assertEqual(len(expected_specialists), 8)
+
+
+    def test_controller_returns_early_warning_and_profit_protection_results(self):
+        result = build_intelligence([], [], [])
+        self.assertIn("leading_signal", result)
+        self.assertIn("profit_booking", result)
+        self.assertIn("stage", result["leading_signal"])
+        self.assertIn("book_percent", result["profit_booking"])
 
 
 if __name__ == "__main__":

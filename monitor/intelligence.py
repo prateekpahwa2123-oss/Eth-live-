@@ -8,6 +8,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from .market_intelligence import build_market_reports
 from .debate import review_specialists
+from .leading_signals import evaluate_leading_setup
+from .profit_protection import evaluate_profit_booking
 
 
 def _number(value):
@@ -45,7 +47,8 @@ def analyze_options_positioning(instruments, trades, history):
             grouped_trades[side]["count"] += 1
 
     oi_delta = {"C": 0.0, "P": 0.0}
-    iv_delta = {"C": [], "P": []}
+    oi_start = {"C": 0.0, "P": 0.0}
+    oi_end = {"C": 0.0, "P": 0.0}
     comparable = 0
     for name, rows in changes.items():
         rows = sorted(rows, key=lambda x: _number(x.get("observed_at_ms")))
@@ -57,10 +60,13 @@ def analyze_options_positioning(instruments, trades, history):
             continue
         start_oi, end_oi = _number(first.get("open_interest")), _number(last.get("open_interest"))
         if start_oi > 0:
-            oi_delta[side] += (end_oi - start_oi) / start_oi
+            oi_start[side] += start_oi
+            oi_end[side] += end_oi
             comparable += 1
-        if first.get("mark_iv") is not None and last.get("mark_iv") is not None:
-            iv_delta[side].append(_number(last.get("mark_iv")) - _number(first.get("mark_iv")))
+
+    for side in ("C", "P"):
+        if oi_start[side] > 0:
+            oi_delta[side] = (oi_end[side] - oi_start[side]) / oi_start[side]
 
     call = grouped_trades["C"]
     put = grouped_trades["P"]
@@ -88,7 +94,7 @@ def analyze_options_positioning(instruments, trades, history):
     ])
     return _report("Options positioning", "PARTIAL", bias, score, evidence,
                    ["OI change does not identify long versus short opening.", "Aggressor direction is not proof of opening/closing.",
-                    "Aggregate percentage changes are unweighted across contracts."])
+                    "OI changes are weighted by the starting OI of contracts with comparable snapshots."])
 
 
 def analyze_trade_flow(trades):
@@ -129,7 +135,10 @@ def analyze_volatility(history):
 
 
 def build_intelligence(instruments, trades, history, market_context=None):
-    market_reports = build_market_reports(market_context or {})
+    market_context = market_context or {}
+    market_reports = build_market_reports(market_context)
+    leading_signal = evaluate_leading_setup(market_context)
+    profit_booking = evaluate_profit_booking(market_context)
     reports = [
         analyze_options_positioning(instruments, trades, history),
         analyze_trade_flow(trades),
@@ -138,6 +147,7 @@ def build_intelligence(instruments, trades, history, market_context=None):
         market_reports["futures"],
         analyze_volatility(history),
         market_reports["spot_macro"],
+        market_reports["liquidations"],
     ]
 
     review = review_specialists(reports)
@@ -149,7 +159,8 @@ def build_intelligence(instruments, trades, history, market_context=None):
         r["agent"] for r in reports if r["status"] != "PARTIAL"
     ))
     if any("ETF flows" in limitation for report in reports for limitation in report.get("limitations", [])):
-        missing_critical.append("ETF / exchange-flow / BTC / macro confirmation")
+        missing_critical.append("ETF / exchange-flow / macro confirmation")
+    directional_score = None
     if len(available) < 3 or missing_critical:
         verdict = "NO RELIABLE SIGNAL"
         confidence = "LOW"
@@ -157,6 +168,7 @@ def build_intelligence(instruments, trades, history, market_context=None):
     else:
         # Conservative equal-weight fusion only after independent feeds exist.
         score = sum(r["score"] for r in available) / len(available)
+        directional_score = score
         if score >= 0.25:
             verdict, reason = "BULLISH", "Independent evidence is aligned bullish; verify price confirmation and invalidation."
         elif score <= -0.25:
@@ -168,10 +180,14 @@ def build_intelligence(instruments, trades, history, market_context=None):
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "verdict": verdict,
         "confidence": confidence,
+        "directional_score": directional_score,
+        "independent_domains": len(available),
         "reason": reason,
         "reports": reports,
         "missing_critical_feeds": missing_critical,
         "debate": review,
+        "leading_signal": leading_signal,
+        "profit_booking": profit_booking,
         "limitations": ["No probability is presented until historical outcomes are backtested.",
                         "No institutional or dealer position is directly observable from these public feeds."],
     }

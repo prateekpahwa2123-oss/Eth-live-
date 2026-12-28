@@ -2,7 +2,7 @@ name: Tests
 on:
   pull_request:
   push:
-    branches: [main, eth-intelligence-upgrade]
+    branches: [main, eth-intelligence-upgrade, eth-intelligence-phase2, eth-intelligence-completion]
 jobs:
   unit-tests:
     runs-on: ubuntu-latest
@@ -12,3 +12,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m unittest discover -s tests -v
+      - run: python -m compileall -q app.py monitor tests

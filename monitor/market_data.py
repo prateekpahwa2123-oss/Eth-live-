@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from .market_store import MarketStore
 
 BASE = "https://www.deribit.com/api/v2/"
-BINANCE_TRADES = "https://api.binance.com/api/v3/aggTrades?symbol=ETHUSDT&limit=1000"
+BINANCE_TRADES = "https://api.binance.com/api/v3/aggTrades"
 
 
 def _get(method, params, timeout=8):
@@ -28,7 +28,7 @@ class PublicMarketPoller:
     def __init__(self, store=None):
         self.store = store or MarketStore()
         self.last_candle_poll = 0
-        self.last_funding_poll = 0
+        self.last_btc_candle_poll = 0
 
     async def _call(self, method, params):
         return await asyncio.to_thread(_get, method, params)
@@ -40,10 +40,26 @@ class PublicMarketPoller:
 
     async def poll_once(self):
         try:
-            request = Request(BINANCE_TRADES, headers={"User-Agent": "ETH-Intelligence/1.0"})
             def fetch_spot():
-                with urlopen(request, timeout=8) as response:
-                    return json.loads(response.read().decode("utf-8"))
+                # Bootstrap with the latest 1,000 prints, then continue from the
+                # last persisted aggregate-trade ID to avoid gaps between polls.
+                latest_id = self.store.latest_spot_agg_id()
+                params = {"symbol": "ETHUSDT", "limit": 1000}
+                if latest_id is not None:
+                    params["fromId"] = int(latest_id) + 1
+                collected = []
+                for _ in range(5):
+                    url = BINANCE_TRADES + "?" + urlencode(params)
+                    request = Request(url, headers={"User-Agent": "ETH-Intelligence/1.0"})
+                    with urlopen(request, timeout=8) as response:
+                        batch = json.loads(response.read().decode("utf-8"))
+                    if not batch:
+                        break
+                    collected.extend(batch)
+                    if len(batch) < 1000:
+                        break
+                    params["fromId"] = int(batch[-1]["a"]) + 1
+                return collected
             spot_trades = await asyncio.to_thread(fetch_spot)
             self.store.save_spot_trades(spot_trades)
             self.store.set_feed_status("binance_spot_trades")
@@ -67,15 +83,35 @@ class PublicMarketPoller:
                 self.store.set_feed_status(feed, exc)
 
         now = int(time.time() * 1000)
+        if now - self.last_btc_candle_poll >= 60_000:
+            try:
+                latest = self.store.latest_candle_tick("BTC-PERPETUAL", "1")
+                start = int(latest) + 60_000 if latest else now - 48 * 60 * 60 * 1000
+                if start < now:
+                    result = await self._call("public/get_tradingview_chart_data", {
+                        "instrument_name": "BTC-PERPETUAL",
+                        "start_timestamp": start,
+                        "end_timestamp": now,
+                        "resolution": "1",
+                    })
+                    self.store.save_candles("BTC-PERPETUAL", "1", result)
+                self.store.set_feed_status("btc_ohlc_1m")
+                self.last_btc_candle_poll = now
+            except Exception as exc:
+                self.store.set_feed_status("btc_ohlc_1m", exc)
+
         if now - self.last_candle_poll >= 60_000:
             try:
-                result = await self._call("public/get_tradingview_chart_data", {
-                    "instrument_name": "ETH-PERPETUAL",
-                    "start_timestamp": now - 7 * 24 * 60 * 60 * 1000,
-                    "end_timestamp": now,
-                    "resolution": "1",
-                })
-                self.store.save_candles("ETH-PERPETUAL", "1", result)
+                latest = self.store.latest_candle_tick("ETH-PERPETUAL", "1")
+                start = int(latest) + 60_000 if latest else now - 48 * 60 * 60 * 1000
+                if start < now:
+                    result = await self._call("public/get_tradingview_chart_data", {
+                        "instrument_name": "ETH-PERPETUAL",
+                        "start_timestamp": start,
+                        "end_timestamp": now,
+                        "resolution": "1",
+                    })
+                    self.store.save_candles("ETH-PERPETUAL", "1", result)
                 self.store.set_feed_status("ohlc_1m")
                 self.last_candle_poll = now
             except Exception as exc:

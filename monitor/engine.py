@@ -9,14 +9,13 @@ import websockets
 from .config import (
     WS_URL,
     CURRENCY,
-    MAX_EXPIRIES,
-    STRIKE_BAND_PCT,
     REFRESH_SECONDS,
     MIN_TRADE_USD,
     OI_CHANGE_PCT,
     IV_CHANGE_POINTS,
 )
 from .store import Store
+from .instrument_selection import choose_instruments
 
 log = logging.getLogger("eth-monitor")
 
@@ -52,27 +51,7 @@ class DeribitMonitor:
         )
 
     async def choose_instruments(self, instruments):
-        # Include all strikes for the nearest active expiries; no strike filter until spot is known.
-        valid = [
-            item
-            for item in instruments
-            if isinstance(item, dict)
-            and item.get("is_active")
-            and item.get("instrument_name")
-        ]
-        expiries = sorted(
-            {
-                item.get("expiration_timestamp")
-                for item in valid
-                if item.get("expiration_timestamp")
-            }
-        )
-        chosen_expiries = set(expiries[:MAX_EXPIRIES])
-        return [
-            item
-            for item in valid
-            if item.get("expiration_timestamp") in chosen_expiries
-        ]
+        return choose_instruments(instruments)
 
     async def subscribe_instruments(self, ws, instruments):
         channels = []
