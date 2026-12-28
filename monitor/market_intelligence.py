@@ -113,9 +113,32 @@ def analyze_futures(context):
                     "Liquidation feed and longer historical OI series are not connected."])
 
 
+
+def analyze_spot_macro(context):
+    flow = context.get("spot_flow") or {}
+    last_trade = flow.get("last_trade_ms")
+    if not last_trade or not _fresh(last_trade, 120):
+        return _report("Spot & macro", "INSUFFICIENT_DATA",
+                       limitations=["No fresh Binance ETHUSDT spot trade flow in the last two minutes."])
+    buy = float(flow.get("buy_usd") or 0)
+    sell = float(flow.get("sell_usd") or 0)
+    total = buy + sell
+    if total <= 0:
+        return _report("Spot & macro", "INSUFFICIENT_DATA")
+    score = max(-1.0, min(1.0, (buy - sell) / total))
+    label = "BUY-AGGRESSOR SPOT" if score > 0.12 else "SELL-AGGRESSOR SPOT" if score < -0.12 else "BALANCED SPOT FLOW"
+    return _report("Spot & macro", "PARTIAL", label, score,
+                   [f"Binance ETHUSDT spot buy-aggressor notional · 60m: ${buy:,.0f}",
+                    f"Binance ETHUSDT spot sell-aggressor notional · 60m: ${sell:,.0f}",
+                    f"Spot trades sampled: {int(flow.get('trade_count') or 0)}"],
+                   ["One exchange's spot tape is not total market demand or exchange netflows.",
+                    "ETF flows, wallet/exchange flows, BTC correlation and macro-event feed remain unavailable."])
+
+
 def build_market_reports(context):
     return {
         "technical": analyze_technical(context),
         "liquidity": analyze_liquidity(context),
         "futures": analyze_futures(context),
+        "spot_macro": analyze_spot_macro(context),
     }
