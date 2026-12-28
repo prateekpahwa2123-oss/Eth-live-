@@ -7,7 +7,7 @@ feeds. Public OI/prints cannot prove who opened or closed a position.
 from collections import defaultdict
 from datetime import datetime, timezone
 from .market_intelligence import build_market_reports
-from .debate import review_specialists\nfrom .leading_signals import evaluate_leading_setup
+from .debate import review_specialists\nfrom .leading_signals import evaluate_leading_setup\nfrom .profit_protection import evaluate_profit_booking
 
 
 def _number(value):
