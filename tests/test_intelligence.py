@@ -2,6 +2,11 @@ import unittest
 
 from monitor.intelligence import build_intelligence, analyze_trade_flow, analyze_options_positioning
 from monitor.market_intelligence import analyze_spot_macro
+from datetime import datetime, timezone
+
+
+def now_ms():
+    return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
 class IntelligenceTests(unittest.TestCase):
@@ -34,8 +39,8 @@ class IntelligenceTests(unittest.TestCase):
 
     def test_trade_flow_reports_aggressor_share_without_claiming_position_opening(self):
         result = analyze_trade_flow([
-            {"direction": "buy", "usd_size": 3000},
-            {"direction": "sell", "usd_size": 1000},
+            {"direction": "buy", "usd_size": 3000, "trade_timestamp": now_ms()},
+            {"direction": "sell", "usd_size": 1000, "trade_timestamp": now_ms()},
         ])
         self.assertEqual(result["bias"], "BUY AGGRESSOR")
         self.assertTrue(any("not proof" in x.lower() for x in result["limitations"]))
@@ -97,14 +102,31 @@ class IntelligenceTests(unittest.TestCase):
             {"instrument": "ETH-30DEC26-2100-C", "option_type": "C"},
         ]
         history = [
-            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 1, "open_interest": 100, "mark_iv": 50},
-            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 2, "open_interest": 200, "mark_iv": 51},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now_ms() - 60_000, "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now_ms(), "open_interest": 200, "mark_iv": 51},
             {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": 1, "open_interest": 100, "mark_iv": 50},
-            {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": 2, "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2100-C", "observed_at_ms": now_ms(), "open_interest": 100, "mark_iv": 50},
         ]
         report = analyze_options_positioning(instruments, [], history)
         self.assertEqual(report["status"], "PARTIAL")
         self.assertTrue(any("Aggregate call OI change proxy: +50.00%" in x for x in report["evidence"]))
+
+    def test_stale_option_prints_do_not_create_trade_flow_signal(self):
+        stale = now_ms() - 2 * 60 * 60 * 1000
+        report = analyze_trade_flow([
+            {"direction": "buy", "usd_size": 90000, "trade_timestamp": stale},
+        ])
+        self.assertEqual(report["status"], "INSUFFICIENT_DATA")
+
+    def test_stale_option_oi_history_does_not_create_positioning_signal(self):
+        stale = now_ms() - 10 * 60 * 1000
+        instruments = [{"instrument": "ETH-30DEC26-2000-C", "option_type": "C"}]
+        history = [
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": stale - 60_000, "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": stale, "open_interest": 200, "mark_iv": 55},
+        ]
+        report = analyze_options_positioning(instruments, [], history)
+        self.assertEqual(report["status"], "INSUFFICIENT_DATA")
 
     def test_options_only_does_not_create_directional_controller_verdict(self):
         result = build_intelligence(
