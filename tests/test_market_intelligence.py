@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 
 from monitor.market_intelligence import (
-    analyze_technical, analyze_liquidity, analyze_futures, build_market_reports, technical_snapshot
+    analyze_technical, analyze_liquidity, analyze_futures, build_market_reports, technical_snapshot, _swing_levels
 )
 
 
@@ -11,6 +11,13 @@ def now_ms():
 
 
 class MarketSpecialistTests(unittest.TestCase):
+    def test_swing_levels_find_local_pivot_support_and_resistance(self):
+        values = [10, 12, 14, 12, 10, 8, 10, 12, 14, 12, 10]
+        candles = [{"high": value + 1, "low": value - 1} for value in values]
+        support, resistance = _swing_levels(candles, spot=11, window=2)
+        self.assertEqual(support, [7.0])
+        self.assertEqual(resistance, [15.0])
+
     def test_technical_requires_fresh_candles(self):
         self.assertEqual(analyze_technical({"candles": []})["status"], "INSUFFICIENT_DATA")
 
