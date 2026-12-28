@@ -27,6 +27,8 @@ class Store:
               instrument TEXT PRIMARY KEY, expiry TEXT, strike REAL, option_type TEXT,
               mark_price REAL, mark_iv REAL, open_interest REAL, volume REAL,
               best_bid_price REAL, best_ask_price REAL, delta REAL, gamma REAL, underlying_price REAL, updated_at TEXT);
+            CREATE TABLE IF NOT EXISTS instrument_history (id INTEGER PRIMARY KEY AUTOINCREMENT, instrument TEXT NOT NULL, observed_at_ms INTEGER NOT NULL, open_interest REAL, mark_iv REAL, mark_price REAL, volume REAL, underlying_price REAL, UNIQUE(instrument, observed_at_ms));
+            CREATE INDEX IF NOT EXISTS idx_history_instrument_time ON instrument_history(instrument, observed_at_ms);
             CREATE TABLE IF NOT EXISTS trades (
               trade_id TEXT PRIMARY KEY, instrument TEXT, direction TEXT, price REAL, amount REAL,
               usd_size REAL, trade_timestamp INTEGER, iv REAL, received_at TEXT);
@@ -59,7 +61,21 @@ class Store:
                data.get("best_bid_price"), data.get("best_ask_price"),
                greeks.get("delta"), greeks.get("gamma"), data.get("underlying_price"), utcnow())
         with self.connect() as c:
-            old = c.execute("SELECT open_interest,mark_iv FROM instruments WHERE instrument=?", (instrument,)).fetchone()
+            old = c.execute("SELECT open_interest,mark_iv,updated_at FROM instruments WHERE instrument=?", (instrument,)).fetchone()
+            now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+            should_record = old is None
+            if old:
+                old_oi, old_iv = old["open_interest"], old["mark_iv"]
+                oi, iv = data.get("open_interest"), data.get("mark_iv")
+                oi_changed = old_oi is not None and oi is not None and abs(float(oi)-float(old_oi)) > 0
+                iv_changed = old_iv is not None and iv is not None and abs(float(iv)-float(old_iv)) >= 0.1
+                try:
+                    age = (datetime.now(timezone.utc)-datetime.fromisoformat(old["updated_at"])).total_seconds()
+                except (TypeError, ValueError):
+                    age = 999
+                should_record = oi_changed or iv_changed or age >= 60
+            if should_record:
+                c.execute("INSERT OR IGNORE INTO instrument_history(instrument,observed_at_ms,open_interest,mark_iv,mark_price,volume,underlying_price) VALUES(?,?,?,?,?,?,?)", (instrument,now_ms,data.get("open_interest"),data.get("mark_iv"),data.get("mark_price"),(data.get("stats") or {}).get("volume"),data.get("underlying_price")))
             c.execute("""INSERT INTO instruments VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
               ON CONFLICT(instrument) DO UPDATE SET expiry=excluded.expiry,strike=excluded.strike,
               option_type=excluded.option_type,mark_price=excluded.mark_price,mark_iv=excluded.mark_iv,
@@ -80,6 +96,12 @@ class Store:
               (tid, t.get("instrument_name"), t.get("direction"), price, amount, usd_size,
                t.get("timestamp"), t.get("iv"), utcnow()))
             return cur.rowcount == 1, usd_size
+
+    def get_instrument_history(self, hours=24):
+        cutoff = int((datetime.now(timezone.utc).timestamp()-hours*3600)*1000)
+        with self.connect() as c:
+            rows = c.execute("SELECT instrument,observed_at_ms,open_interest,mark_iv,mark_price,volume,underlying_price FROM instrument_history WHERE observed_at_ms>=? ORDER BY instrument,observed_at_ms", (cutoff,)).fetchall()
+            return [dict(r) for r in rows]
 
     def add_alert(self, severity, event_type, instrument, message):
         with self.connect() as c:
