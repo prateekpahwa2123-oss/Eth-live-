@@ -255,6 +255,7 @@ with tab_options:
         with sort_col:
             sort_by = st.selectbox("Rank strikes by", ["Strike", "Open interest", "Volume", "Mark IV"], index=0)
         view = df_all.copy()
+        show_all_strikes = st.checkbox("Show all monitored strikes", value=False, help="By default, show strikes within ±10% of the latest ETH index price. All subscribed strikes remain stored.")
         if bucket == "Nearest 1 day":
             view = view[view["days_to_expiry"].between(0, 1, inclusive="both")]
         elif bucket == "Nearest 2 days":
@@ -265,8 +266,17 @@ with tab_options:
             view = view[view["expiry_date"].apply(lambda x: bool(x and x.weekday() == 4))]
         elif bucket == "Monthly":
             view = view[view["expiry_date"].apply(is_monthly_expiry)]
+        expiry_view = view.copy()
+        if spot and not show_all_strikes:
+            view = view[view["strike"].between(float(spot) * 0.90, float(spot) * 1.10)]
+            outside = expiry_view[~expiry_view.index.isin(view.index)]
+            with st.expander(f"Other monitored strikes outside ±10% ({len(outside)})"):
+                if outside.empty:
+                    st.caption("No outside-band strikes in this expiry bucket.")
+                else:
+                    st.dataframe(outside[["instrument", "expiry", "option_side", "strike", "open_interest", "volume", "mark_iv"]], use_container_width=True, hide_index=True)
         if view.empty:
-            st.warning("No contracts in this bucket are currently present in the subscribed data.")
+            st.warning("No contracts in this bucket are currently present inside the default ±10% strike band. Enable all monitored strikes to inspect the rest.")
         else:
             sort_key = {"Strike": "strike", "Open interest": "open_interest", "Volume": "volume", "Mark IV": "mark_iv"}[sort_by]
             view = view.sort_values(sort_key, ascending=(sort_by == "Strike"), na_position="last")
