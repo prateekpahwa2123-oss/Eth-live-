@@ -9,7 +9,7 @@ from monitor.config import DB_PATH, ALERTS_LIMIT, STRIKE_BAND_PCT
 from monitor.worker import start_worker
 from monitor.intelligence import build_intelligence
 from monitor.market_store import MarketStore
-from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike, rank_strike_flow
+from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike, rank_strike_flow, summarize_contract_history
 
 
 st.set_page_config(
@@ -168,25 +168,7 @@ history_metrics = pd.DataFrame(columns=[
     "instrument", "oi_change", "oi_change_pct", "iv_change", "history_samples"
 ])
 if not history_df.empty:
-    history_rows = []
-    for instrument, group in history_df.groupby("instrument"):
-        group = group.sort_values("observed_at_ms")
-        oi_rows = group.dropna(subset=["open_interest"])
-        if len(oi_rows) < 2:
-            continue
-        first_oi = float(oi_rows.iloc[0]["open_interest"])
-        last_oi = float(oi_rows.iloc[-1]["open_interest"])
-        first_iv = group["mark_iv"].dropna()
-        iv_change = None
-        if len(first_iv) >= 2:
-            iv_change = float(first_iv.iloc[-1]) - float(first_iv.iloc[0])
-        history_rows.append({
-            "instrument": instrument,
-            "oi_change": last_oi - first_oi,
-            "oi_change_pct": ((last_oi - first_oi) / first_oi * 100) if first_oi > 0 else None,
-            "iv_change": iv_change,
-            "history_samples": len(group),
-        })
+    history_rows = summarize_contract_history(option_history)
     if history_rows:
         history_metrics = pd.DataFrame(history_rows)
 if not df_all.empty:
@@ -534,7 +516,7 @@ with tab_options:
                     "updated_at": "Updated (UTC)",
                 }
             )
-            st.caption("OI change compares retained snapshots (up to 24h). Buy/sell premium is executed option premium by aggressor side over the last 60 minutes; positive/negative OI change does not identify buyer versus writer. These combined fields are flow clues, not proof of opening or closing intent.")
+            st.caption("OI/IV changes use at least two observations in the last 60 minutes, with the newest observation no older than 3 minutes. Buy/sell premium is executed option premium by aggressor side over the last 60 minutes; positive/negative OI change does not identify buyer versus writer. These combined fields are flow clues, not proof of opening or closing intent.")
 
 with tab_flow:
     st.subheader("Live options trade tape")
