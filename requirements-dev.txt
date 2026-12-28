@@ -1,0 +1,2 @@
+# Optional local browser-observer dependencies (not installed on Render).
+playwright>=1.50,<2
