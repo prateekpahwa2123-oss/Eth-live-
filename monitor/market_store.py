@@ -137,7 +137,8 @@ class MarketStore:
         with self.connect() as db:
             db.execute("""INSERT INTO market_feed_status(feed,last_success_ms,last_error)
               VALUES(?,?,?) ON CONFLICT(feed) DO UPDATE SET
-              last_success_ms=excluded.last_success_ms,last_error=excluded.last_error""",
+              last_success_ms=COALESCE(excluded.last_success_ms,market_feed_status.last_success_ms),
+              last_error=excluded.last_error""",
               (feed, now if error is None else None, str(error)[:400] if error else None))
 
     def context(self, hours=48):
