@@ -10,7 +10,7 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 - Shows a simple dashboard with connection health, option-chain snapshots and event alerts.
 - Generates alerts for large aggressor-side trade prints, meaningful open-interest changes and implied-volatility moves.
 
-## Intelligence layer currently on the upgrade branch
+## Current intelligence layer
 
 - Historical option OI/IV snapshots are retained in SQLite; current options analysis remains probabilistic and does not infer buyer/writer identity from OI alone.
 - The options chain combines retained OI/IV changes with 60-minute per-contract buy/sell aggressor premium and supports net-aggressor ranking; these are clues, not position-opening proof.
@@ -31,9 +31,9 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 - The options view calculates a tracked-chain max-pain estimate and put/call OI ratio per expiry, explicitly excluding untracked exchange contracts and avoiding dealer-inventory claims.
 - It ranks unsigned gamma × OI concentration by strike using public exchange Greeks; this is not dealer net GEX because position direction is not observable.
 
-## ETH Intelligence completion branch
+The current `main` branch also includes per-strike aggressor/OI/IV evidence ranking, early-breakout monitoring against completed candle ranges, staged profit-protection warnings, and deterministic cross-examination across the eight specialists. The Streamlit theme uses a high-contrast dark palette and disables attention-grabbing motion. These specialists are transparent rule-based analyzers, not autonomous LLM agents; no paid model API is required.
 
-The `eth-intelligence-completion` branch adds per-strike aggressor/OI/IV evidence ranking, early breakout monitoring against the prior completed range, staged profit-protection warnings, and cross-examination across all eight deterministic specialists. The Streamlit theme is explicitly configured for high-contrast dark mode. These specialists are transparent rule-based analyzers, not autonomous LLM agents; no paid model API is required.
+Options trade-flow and OI/IV specialist evidence is freshness-gated: only the last 60 minutes of exchange-timestamped prints and OI/IV history are considered, and the latest OI/IV observation must be no older than three minutes. Technical indicators, breakout acceptance and profit-protection logic ignore unfinished one-minute candles; incomplete 5m/15m aggregates are excluded from multi-timeframe technical confirmation.
 
 ## Data coverage still incomplete
 
@@ -90,6 +90,7 @@ Copy `.env.example` to `.env` locally, or set environment variables in your host
 | `DERIBIT_WS_URL` | production WebSocket URL | Deribit endpoint |
 | `DB_PATH` | `data/monitor.sqlite` | SQLite database path |
 | `MAX_EXPIRIES` | `8` | Number of nearest active expiries subscribed, plus the nearest monthly expiry if outside the range |
+| `STRIKE_BAND_PCT` | `0.10` | Default strike display band around ETH spot (0.10 = ±10%); all subscribed strikes remain available when expanded |
 | `INSTRUMENT_REFRESH_SECONDS` | `900` | Refresh active instrument list |
 | `MIN_TRADE_USD` | `25000` | Large-trade alert threshold (amount × option price) |
 | `OI_CHANGE_PCT` | `3.0` | OI-change alert threshold between successive ticker snapshots |
@@ -107,7 +108,7 @@ Copy `.env.example` to `.env` locally, or set environment variables in your host
 - The current expiry selector tracks the nearest active expiries, not every expiry on the exchange.
 - The simple market-read panel summarizes aggressor-side notional. It is not a bullish/bearish price forecast.
 - OI and IV alert comparisons are between successive ticker updates received by this process. They are not a full exchange-wide historical baseline.
-- Underlying index display, bid/ask trade classification, expiry/strike heatmaps, persistence tuning and reconnect/backfill diagnostics are natural next steps.
+- Further improvements include contemporaneous bid/ask quote matching for option prints, multi-venue spot and exchange netflows, complete liquidation heatmaps, alert lifecycle controls, database retention/persistence tuning and richer reconnect/backfill diagnostics.
 - One Streamlit process runs both UI and collector for simplicity. For production hardening, separate the collector worker from the dashboard web process and use managed Postgres/Redis.
 
 ## Data/API notes
