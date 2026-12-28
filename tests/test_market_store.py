@@ -36,8 +36,10 @@ class SpotTradePersistenceTests(unittest.TestCase):
                 observed, 2000, "BULLISH", 0.6, "MEDIUM", 3, []
             ))
             store.save_candles("ETH-PERPETUAL", "1", {
-                "ticks": [target], "open": [2090], "high": [2110],
-                "low": [2080], "close": [2100], "volume": [50],
+                "ticks": [target, target + 60_000],
+                "open": [2090, 2100], "high": [2110, 2120],
+                "low": [2080, 2090], "close": [2100, 2110],
+                "volume": [50, 60],
             })
             self.assertEqual(store.evaluate_controller_snapshots(now), 1)
             summary = store.forecast_validation()["4h"]
