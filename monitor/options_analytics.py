@@ -22,6 +22,47 @@ def _recent_history(rows, max_age_seconds=60 * 60, latest_max_age_seconds=180):
 
 
 
+def summarize_contract_history(history):
+    """Summarize only independently fresh OI and IV histories for dashboard rows."""
+    grouped = {}
+    for row in history or []:
+        name = row.get("instrument")
+        if name:
+            grouped.setdefault(name, []).append(row)
+
+    output = []
+    for instrument, rows in grouped.items():
+        oi_rows = _recent_history(
+            [row for row in rows if row.get("open_interest") is not None]
+        )
+        iv_rows = _recent_history(
+            [row for row in rows if row.get("mark_iv") is not None]
+        )
+        oi_change = oi_change_pct = iv_change = None
+        if len(oi_rows) >= 2:
+            try:
+                first_oi = float(oi_rows[0]["open_interest"])
+                last_oi = float(oi_rows[-1]["open_interest"])
+                oi_change = last_oi - first_oi
+                if first_oi > 0:
+                    oi_change_pct = oi_change / first_oi * 100
+            except (TypeError, ValueError, KeyError):
+                pass
+        if len(iv_rows) >= 2:
+            try:
+                iv_change = float(iv_rows[-1]["mark_iv"]) - float(iv_rows[0]["mark_iv"])
+            except (TypeError, ValueError, KeyError):
+                pass
+        output.append({
+            "instrument": instrument,
+            "oi_change": oi_change,
+            "oi_change_pct": oi_change_pct,
+            "iv_change": iv_change,
+            "history_samples": max(len(oi_rows), len(iv_rows)),
+        })
+    return output
+
+
 def max_pain_by_expiry(instruments, spot=None):
     """Estimate the settlement strike minimizing tracked call/put intrinsic payout.
 
