@@ -69,6 +69,15 @@ def evaluate_profit_booking(context):
         result["warnings"].append("Insufficient fresh 1m candle history.")
         return result
 
+    # A count alone does not prove that the 30m move and 5m impulses are
+    # measured over continuous minutes. Withhold prompts on gaps or duplicates.
+    window = candles[-35:]
+    stamps = [int(row.get("tick_ms") or 0) for row in window]
+    if any(stamps[i] - stamps[i - 1] != 60_000 for i in range(1, len(stamps))):
+        result["warnings"].append("Recent 1m candle history has gaps or duplicate timestamps; profit-protection assessment is withheld until 35 consecutive completed minutes are available.")
+        return result
+    candles = window
+
     closes = [_f(x.get("close")) for x in candles]
     current = closes[-1]
     # Compare the established 30m move with the latest 5m impulse.

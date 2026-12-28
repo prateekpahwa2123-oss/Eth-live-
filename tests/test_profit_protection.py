@@ -59,5 +59,17 @@ class ProfitProtectionTests(unittest.TestCase):
         self.assertTrue(_impulse_is_weakening("LONG", 0.010, -0.001))
         self.assertTrue(_impulse_is_weakening("SHORT", -0.010, 0.001))
 
+    def test_gapped_candle_history_withholds_profit_protection(self):
+        last_closed = (self.now // 60_000) * 60_000 - 60_000
+        candles = [
+            {"tick_ms": last_closed - (35-i)*60_000, "close": 100 + i * 0.1}
+            for i in range(36)
+        ]
+        del candles[17]
+        result = evaluate_profit_booking({"candles": candles})
+        self.assertEqual(result["status"], "WAITING_FOR_MOVE")
+        self.assertEqual(result["book_percent"], 0)
+        self.assertTrue(any("gaps or duplicate" in item for item in result["warnings"]))
+
 if __name__ == "__main__":
     unittest.main()
