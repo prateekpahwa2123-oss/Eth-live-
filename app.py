@@ -127,6 +127,10 @@ option_history = store.get_instrument_history(24)
 market_store = MarketStore(DB_PATH)
 market_context = market_store.context(48)
 intelligence = build_intelligence(instruments, recent_trades, option_history, market_context)
+market_store.record_intelligence_signals(
+    intelligence.get("leading_signal"), intelligence.get("profit_booking")
+)
+persistent_signal_history = market_store.get_intelligence_signal_history(30)
 
 now_utc = datetime.now(timezone.utc)
 
@@ -282,6 +286,27 @@ with tab_intel:
                     st.write("• " + item)
                 for item in report["limitations"]:
                     st.caption("Limit: " + item)
+    st.subheader("Persistent signal history")
+    if persistent_signal_history:
+        signal_df = pd.DataFrame(persistent_signal_history)
+        signal_df["created_at_utc"] = pd.to_datetime(
+            signal_df["created_at_ms"], unit="ms", utc=True
+        ).dt.strftime("%Y-%m-%d %H:%M:%S")
+        st.dataframe(
+            signal_df[["created_at_utc", "signal_type", "state", "severity", "message"]],
+            use_container_width=True, hide_index=True,
+            column_config={
+                "created_at_utc": "Time (UTC)",
+                "signal_type": "Signal",
+                "state": "State",
+                "severity": "Severity",
+                "message": "Recorded transition",
+            },
+        )
+    else:
+        st.caption("Signal transitions will be recorded here as the early-warning and profit-protection states change.")
+    st.caption("Signal history is stored locally and survives dashboard refreshes/restarts while the SQLite database is retained. Repeated identical refreshes do not create duplicate entries.")
+
     st.caption("Current specialists are deterministic evidence modules, not independent LLM agents. True multi-model debate, calibrated forecast probabilities, ETF/exchange netflows and macro-event feeds remain outstanding.")
     feed_rows = market_context.get("feed_status") or []
     if feed_rows:
