@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 
 from monitor.market_intelligence import (
-    analyze_technical, analyze_liquidity, analyze_futures, build_market_reports
+    analyze_technical, analyze_liquidity, analyze_futures, build_market_reports, technical_snapshot
 )
 
 
@@ -14,15 +14,22 @@ class MarketSpecialistTests(unittest.TestCase):
     def test_technical_requires_fresh_candles(self):
         self.assertEqual(analyze_technical({"candles": []})["status"], "INSUFFICIENT_DATA")
 
-    def test_technical_scores_a_rising_market(self):
+    def test_technical_scores_a_rising_market_across_timeframes(self):
         candles = []
-        base = now_ms() - 80 * 60_000
-        for i in range(80):
-            close = 2000 + i * 2
-            candles.append({"tick_ms": base + i * 60_000, "close": close})
+        base = now_ms() - 999 * 60_000
+        for i in range(1000):
+            close = 2000 + i * 0.2
+            candles.append({
+                "tick_ms": base + i * 60_000, "open": close - 0.1,
+                "high": close + 0.2, "low": close - 0.2,
+                "close": close, "volume": 10,
+            })
         report = analyze_technical({"candles": candles})
         self.assertEqual(report["status"], "PARTIAL")
-        self.assertEqual(report["bias"], "BULLISH STRUCTURE")
+        self.assertEqual(report["bias"], "BULLISH MULTI-TF")
+        snapshot = technical_snapshot({"candles": candles})
+        self.assertEqual([x["timeframe"] for x in snapshot["timeframes"]], ["1m", "5m", "15m"])
+        self.assertIsNotNone(snapshot["vwap_24h"])
 
     def test_liquidity_uses_fresh_depth_not_missing_data(self):
         report = analyze_liquidity({"orderbook": {
