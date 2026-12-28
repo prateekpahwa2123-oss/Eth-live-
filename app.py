@@ -361,7 +361,7 @@ with tab_options:
                     "updated_at": "Updated (UTC)",
                 }
             )
-            st.caption("OI change compares the first and latest retained snapshots for each contract (up to 24h). Positive/negative OI change means contracts were added/removed from open interest; it does not identify buyer versus writer or opening intent. The collector subscribes only to the nearest configured expiries.")
+            st.caption("OI change compares the first and latest retained snapshots for each contract (up to 24h). Positive/negative OI change means contracts were added/removed from open interest; it does not identify buyer versus writer or opening intent. The collector subscribes to the nearest configured expiries plus the nearest monthly expiry.")
 
 with tab_flow:
     st.subheader("Live options trade tape")
