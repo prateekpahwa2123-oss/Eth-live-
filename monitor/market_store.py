@@ -128,7 +128,7 @@ class MarketStore:
                     if row[f"return_{label}"] is not None:
                         continue
                     target = int(row["observed_at_ms"]) + hours * 60 * 60 * 1000
-                    if int(latest) < target:
+                    if int(latest) < target + 60_000:
                         continue
                     future = db.execute("""SELECT close FROM eth_candles
                       WHERE instrument='ETH-PERPETUAL' AND resolution='1'
