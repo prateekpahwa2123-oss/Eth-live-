@@ -18,10 +18,13 @@ class OptionsAnalyticsTests(unittest.TestCase):
         self.assertEqual(result[0]["put_call_oi_ratio"], 1)
         self.assertAlmostEqual(result[0]["distance_pct"], (100 / 105 - 1) * 100)
 
-    def test_empty_or_invalid_chain_returns_no_estimate(self):
+    def test_empty_invalid_or_one_sided_chain_returns_no_estimate(self):
         self.assertEqual(max_pain_by_expiry([], spot=2000), [])
         self.assertEqual(max_pain_by_expiry([
             {"expiry": "30DEC26", "strike": "bad", "option_type": "C", "open_interest": 5}
+        ]), [])
+        self.assertEqual(max_pain_by_expiry([
+            {"expiry": "30DEC26", "strike": 100, "option_type": "C", "open_interest": 5}
         ]), [])
 
 
