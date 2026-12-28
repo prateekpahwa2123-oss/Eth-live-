@@ -1,4 +1,3 @@
-python -m py_compile app.py
 import os
 from datetime import datetime, timezone, date
 import pandas as pd
