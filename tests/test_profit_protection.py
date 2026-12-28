@@ -43,5 +43,21 @@ class ProfitProtectionTests(unittest.TestCase):
         self.assertTrue(result["evidence"])
 
 
+
+    def test_countertrend_prior_impulse_does_not_create_false_deceleration(self):
+        from monitor.profit_protection import _impulse_is_weakening
+        self.assertFalse(_impulse_is_weakening("LONG", -0.004, -0.001))
+        self.assertFalse(_impulse_is_weakening("SHORT", 0.004, 0.001))
+
+    def test_directional_impulse_deceleration_is_detected(self):
+        from monitor.profit_protection import _impulse_is_weakening
+        self.assertTrue(_impulse_is_weakening("LONG", 0.020, 0.001))
+        self.assertTrue(_impulse_is_weakening("SHORT", -0.020, -0.001))
+
+    def test_impulse_reversal_is_detected_for_both_directions(self):
+        from monitor.profit_protection import _impulse_is_weakening
+        self.assertTrue(_impulse_is_weakening("LONG", 0.010, -0.001))
+        self.assertTrue(_impulse_is_weakening("SHORT", -0.010, 0.001))
+
 if __name__ == "__main__":
     unittest.main()
