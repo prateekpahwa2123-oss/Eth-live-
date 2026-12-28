@@ -31,6 +31,10 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 - The options view calculates a tracked-chain max-pain estimate and put/call OI ratio per expiry, explicitly excluding untracked exchange contracts and avoiding dealer-inventory claims.
 - It ranks unsigned gamma × OI concentration by strike using public exchange Greeks; this is not dealer net GEX because position direction is not observable.
 
+## ETH Intelligence completion branch
+
+The `eth-intelligence-completion` branch adds per-strike aggressor/OI/IV evidence ranking, early breakout monitoring against the prior completed range, staged profit-protection warnings, and cross-examination across all eight deterministic specialists. The Streamlit theme is explicitly configured for high-contrast dark mode. These specialists are transparent rule-based analyzers, not autonomous LLM agents; no paid model API is required.
+
 ## Data coverage still incomplete
 
 - Binance spot aggressor flow is one venue's tape, not total spot demand or exchange netflows.
