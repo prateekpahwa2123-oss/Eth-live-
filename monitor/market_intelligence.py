@@ -37,27 +37,108 @@ def _rsi(values, period=14):
     return 100 - 100 / (1 + rs)
 
 
-def analyze_technical(context):
-    candles = context.get("candles") or []
-    candles = [x for x in candles if x.get("close") is not None]
-    if len(candles) < 60 or not _fresh(candles[-1].get("tick_ms"), 180):
-        return _report("Technical analysis", "INSUFFICIENT_DATA",
-                       limitations=["Need at least 60 fresh one-minute ETH perpetual candles."])
-    closes = [float(x["close"]) for x in candles]
-    fast, slow, rsi = _ema(closes, 20), _ema(closes, 50), _rsi(closes)
-    if fast is None or slow is None or rsi is None:
-        return _report("Technical analysis", "INSUFFICIENT_DATA")
-    trend = 1 if fast > slow else -1
-    momentum = 1 if rsi >= 55 else -1 if rsi <= 45 else 0
-    score = 0.65 * trend + 0.35 * momentum
-    bias = "BULLISH STRUCTURE" if score > 0.25 else "BEARISH STRUCTURE" if score < -0.25 else "MIXED"
-    return _report("Technical analysis", "PARTIAL", bias, score,
-                   [f"Latest 1m close: {closes[-1]:,.2f}",
-                    f"EMA20: {fast:,.2f}; EMA50: {slow:,.2f}",
-                    f"RSI14: {rsi:.1f}; candles: {len(closes)}"],
-                   ["Indicators are descriptive, not a standalone forecast.",
-                    "One-minute candles do not replace multi-timeframe structure, VWAP or validated support/resistance."])
+def _aggregate_candles(candles, minutes):
+    """Aggregate chronological one-minute candles into fixed UTC intervals."""
+    buckets = {}
+    width = minutes * 60_000
+    for candle in candles:
+        tick = int(candle.get("tick_ms") or 0)
+        if tick <= 0:
+            continue
+        bucket = tick - tick % width
+        row = buckets.setdefault(bucket, {
+            "tick_ms": bucket, "open": candle.get("open"),
+            "high": candle.get("high"), "low": candle.get("low"),
+            "close": candle.get("close"), "volume": 0.0,
+        })
+        if candle.get("high") is not None:
+            row["high"] = max(float(row["high"]), float(candle["high"]))
+        if candle.get("low") is not None:
+            row["low"] = min(float(row["low"]), float(candle["low"]))
+        if candle.get("close") is not None:
+            row["close"] = candle["close"]
+        row["volume"] += float(candle.get("volume") or 0)
+    return [buckets[key] for key in sorted(buckets)]
 
+
+def technical_snapshot(context):
+    """Return transparent multi-timeframe metrics from the stored 1m feed."""
+    raw = context.get("candles") or []
+    candles = sorted(
+        [x for x in raw if x.get("close") is not None],
+        key=lambda x: int(x.get("tick_ms") or 0),
+    )
+    result = {"timeframes": [], "vwap_24h": None, "latest_close": None,
+              "candle_count_1m": len(candles), "fresh": False}
+    if not candles:
+        return result
+    result["latest_close"] = float(candles[-1]["close"])
+    result["fresh"] = _fresh(candles[-1].get("tick_ms"), 180)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    recent = [x for x in candles if int(x.get("tick_ms") or 0) >= now_ms - 24 * 60 * 60 * 1000]
+    vwap_num = 0.0
+    vwap_den = 0.0
+    for candle in recent:
+        volume = float(candle.get("volume") or 0)
+        high, low, close = candle.get("high"), candle.get("low"), candle.get("close")
+        if volume > 0 and high is not None and low is not None and close is not None:
+            typical = (float(high) + float(low) + float(close)) / 3
+            vwap_num += typical * volume
+            vwap_den += volume
+    if vwap_den:
+        result["vwap_24h"] = vwap_num / vwap_den
+
+    for label, minutes in (("1m", 1), ("5m", 5), ("15m", 15)):
+        frame = candles if minutes == 1 else _aggregate_candles(candles, minutes)
+        closes = [float(x["close"]) for x in frame if x.get("close") is not None]
+        if len(closes) < 60:
+            result["timeframes"].append({
+                "timeframe": label, "status": "INSUFFICIENT_DATA",
+                "candles": len(closes), "ema20": None, "ema50": None, "rsi14": None,
+                "bias": "UNAVAILABLE", "score": 0.0,
+            })
+            continue
+        ema20, ema50, rsi14 = _ema(closes, 20), _ema(closes, 50), _rsi(closes)
+        trend = 1 if ema20 > ema50 else -1
+        momentum = 1 if rsi14 >= 55 else -1 if rsi14 <= 45 else 0
+        score = 0.65 * trend + 0.35 * momentum
+        bias = "BULLISH" if score > 0.25 else "BEARISH" if score < -0.25 else "MIXED"
+        result["timeframes"].append({
+            "timeframe": label, "status": "PARTIAL", "candles": len(closes),
+            "ema20": ema20, "ema50": ema50, "rsi14": rsi14,
+            "bias": bias, "score": score,
+        })
+    return result
+
+
+def analyze_technical(context):
+    snapshot = technical_snapshot(context)
+    frames = [x for x in snapshot["timeframes"] if x["status"] == "PARTIAL"]
+    if not snapshot["fresh"] or len(frames) < 2:
+        return _report("Technical analysis", "INSUFFICIENT_DATA",
+                       limitations=["Need fresh 1m data and at least 60 candles on two timeframes; 5m/15m are aggregated from the stored 1m feed."])
+    weights = {"1m": 0.25, "5m": 0.35, "15m": 0.40}
+    weight_total = sum(weights[x["timeframe"]] for x in frames)
+    score = sum(x["score"] * weights[x["timeframe"]] for x in frames) / weight_total
+    labels = {x["bias"] for x in frames}
+    bias = "BULLISH MULTI-TF" if score > 0.25 else "BEARISH MULTI-TF" if score < -0.25 else "MIXED MULTI-TF"
+    evidence = [
+        f'{x["timeframe"]}: {x["bias"]}; EMA20 {x["ema20"]:,.2f}; EMA50 {x["ema50"]:,.2f}; RSI14 {x["rsi14"]:.1f}; candles {x["candles"]}'
+        for x in frames
+    ]
+    if snapshot["vwap_24h"] is not None:
+        relation = "above" if snapshot["latest_close"] >= snapshot["vwap_24h"] else "below"
+        evidence.append(f'Latest close {relation} 24h volume-weighted VWAP: {snapshot["vwap_24h"]:,.2f}')
+    else:
+        evidence.append("24h VWAP unavailable: no usable volume in retained candles.")
+    limitations = [
+        "5m and 15m candles are aggregated from the 1m perpetual feed, not separate exchange endpoints.",
+        "VWAP is a rolling 24h candle-volume estimate, not session VWAP.",
+        "Indicators are descriptive; no validated support/resistance, liquidation map or calibrated forecast is available.",
+    ]
+    if len(frames) < 3:
+        limitations.append("15m timeframe has insufficient history; score is normalized across available timeframes.")
+    return _report("Technical analysis", "PARTIAL", bias, score, evidence, limitations)
 
 def analyze_liquidity(context):
     book = context.get("orderbook")
