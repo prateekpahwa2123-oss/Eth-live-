@@ -121,6 +121,9 @@ class MarketStore:
             candles = db.execute("""SELECT * FROM eth_candles
               WHERE instrument='ETH-PERPETUAL' AND resolution='1'
               AND tick_ms>=? ORDER BY tick_ms""", (cutoff,)).fetchall()
+            btc_candles = db.execute("""SELECT * FROM eth_candles
+              WHERE instrument='BTC-PERPETUAL' AND resolution='1'
+              AND tick_ms>=? ORDER BY tick_ms""", (cutoff,)).fetchall()
             status = db.execute("SELECT * FROM market_feed_status").fetchall()
             spot_rows = db.execute("""SELECT
               SUM(CASE WHEN buyer_is_maker=0 THEN quote_quantity ELSE 0 END) AS buy_usd,
@@ -131,5 +134,6 @@ class MarketStore:
                 "snapshots": [dict(x) for x in snapshots],
                 "orderbook": dict(book) if book else None,
                 "candles": [dict(x) for x in candles],
+                "btc_candles": [dict(x) for x in btc_candles],
                 "feed_status": [dict(x) for x in status],
                 "spot_flow": dict(spot_rows) if spot_rows else None}
