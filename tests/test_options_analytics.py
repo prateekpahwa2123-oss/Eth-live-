@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike, rank_strike_flow
+from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike, rank_strike_flow, summarize_contract_history
 
 
 def now_ms():
@@ -113,6 +113,39 @@ class OptionsAnalyticsTests(unittest.TestCase):
         )
         self.assertEqual(rows[0]["signal"], "FLOW ONLY · OI HISTORY INSUFFICIENT")
         self.assertEqual(rows[0]["evidence_quality"], "LOW")
+
+
+    def test_dashboard_history_summary_uses_only_fresh_oi_and_iv_samples(self):
+        now = now_ms()
+        history = [
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now - 2 * 60 * 60 * 1000,
+             "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now - 60_000,
+             "open_interest": 110, "mark_iv": 53},
+            {"instrument": "ETH-30DEC26-2000-P", "observed_at_ms": now - 60_000,
+             "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-P", "observed_at_ms": now,
+             "open_interest": 110, "mark_iv": 53},
+        ]
+        rows = {row["instrument"]: row for row in summarize_contract_history(history)}
+        self.assertIsNone(rows["ETH-30DEC26-2000-C"]["oi_change"])
+        self.assertIsNone(rows["ETH-30DEC26-2000-C"]["iv_change"])
+        self.assertEqual(rows["ETH-30DEC26-2000-P"]["oi_change"], 10)
+        self.assertEqual(rows["ETH-30DEC26-2000-P"]["oi_change_pct"], 10)
+        self.assertEqual(rows["ETH-30DEC26-2000-P"]["iv_change"], 3)
+
+    def test_dashboard_history_summary_rejects_future_samples(self):
+        now = now_ms()
+        history = [
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now - 60_000,
+             "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": now + 60_000,
+             "open_interest": 110, "mark_iv": 53},
+        ]
+        rows = summarize_contract_history(history)
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["oi_change"])
+        self.assertIsNone(rows[0]["iv_change"])
 
 
 if __name__ == "__main__":
