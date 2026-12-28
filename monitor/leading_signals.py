@@ -58,6 +58,15 @@ def evaluate_leading_setup(context):
         result["risks"].append("Need at least 43 recent 1m candles (20 prior range candles, 20 compression-baseline candles and a 3-candle acceptance window) with a fresh last candle.")
         return result
 
+    # A count of 43 is not enough if the feed has gaps or duplicate timestamps:
+    # the range and three-candle acceptance windows must represent consecutive minutes.
+    window = candles[-43:]
+    stamps = [int(row.get("tick_ms") or 0) for row in window]
+    if any(stamps[i] - stamps[i - 1] != 60_000 for i in range(1, len(stamps))):
+        result["risks"].append("Recent 1m candle history has gaps or duplicate timestamps; breakout and compression checks are withheld until 43 consecutive completed minutes are available.")
+        return result
+    candles = window
+
     closes = [_num(x.get("close")) for x in candles]
     # Some test/backfill sources expose close-only candles; use close as a conservative
     # fallback range rather than failing the whole controller evaluation.
