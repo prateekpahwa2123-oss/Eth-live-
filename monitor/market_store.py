@@ -34,6 +34,12 @@ class MarketStore:
             CREATE INDEX IF NOT EXISTS idx_spot_trades_time ON spot_trades(trade_time_ms);
             CREATE TABLE IF NOT EXISTS market_feed_status (
               feed TEXT PRIMARY KEY, last_success_ms INTEGER, last_error TEXT);
+            CREATE TABLE IF NOT EXISTS liquidation_events (
+              order_id TEXT PRIMARY KEY, symbol TEXT NOT NULL, side TEXT NOT NULL,
+              event_time_ms INTEGER NOT NULL, price REAL NOT NULL,
+              quantity REAL NOT NULL, notional_usd REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS idx_liquidations_time
+              ON liquidation_events(symbol, event_time_ms);
             """)
 
     def connect(self):
@@ -79,6 +85,32 @@ class MarketStore:
                   (instrument,resolution,tick_ms,open,high,low,close,volume)
                   VALUES(?,?,?,?,?,?,?,?)""", rows)
 
+
+    def save_liquidation_event(self, message):
+        order = message.get("o") or {}
+        symbol = (order.get("s") or "").upper()
+        side = (order.get("S") or "").upper()
+        try:
+            quantity = float(order.get("z") or 0)
+            if quantity <= 0:
+                quantity = float(order.get("q") or 0)
+            price = float(order.get("ap") or 0) or float(order.get("p") or 0)
+            event_time = int(order.get("T") or message.get("E") or datetime.now(timezone.utc).timestamp() * 1000)
+        except (TypeError, ValueError):
+            return False
+        if symbol != "ETHUSDT" or side not in ("BUY", "SELL") or quantity <= 0 or price <= 0:
+            return False
+        order_id = str(order.get("i") or f"{symbol}-{event_time}-{side}-{price}-{quantity}")
+        notional = price * quantity
+        with self.connect() as db:
+            db.execute("""INSERT INTO liquidation_events
+              (order_id,symbol,side,event_time_ms,price,quantity,notional_usd)
+              VALUES(?,?,?,?,?,?,?)
+              ON CONFLICT(order_id) DO UPDATE SET
+              event_time_ms=excluded.event_time_ms,price=excluded.price,
+              quantity=excluded.quantity,notional_usd=excluded.notional_usd""",
+              (order_id, symbol, side, event_time, price, quantity, notional))
+        return True
 
     def latest_spot_agg_id(self):
         with self.connect() as db:
@@ -130,10 +162,26 @@ class MarketStore:
               SUM(CASE WHEN buyer_is_maker=1 THEN quote_quantity ELSE 0 END) AS sell_usd,
               COUNT(*) AS trade_count, MAX(trade_time_ms) AS last_trade_ms
               FROM spot_trades WHERE trade_time_ms>=?""", (int(datetime.now(timezone.utc).timestamp()*1000)-3600000,)).fetchone()
+            liquidation_rows = db.execute("""SELECT
+              SUM(CASE WHEN side='BUY' THEN notional_usd ELSE 0 END) AS buy_usd,
+              SUM(CASE WHEN side='SELL' THEN notional_usd ELSE 0 END) AS sell_usd,
+              COUNT(*) AS event_count, MAX(event_time_ms) AS last_event_ms
+              FROM liquidation_events WHERE symbol='ETHUSDT' AND event_time_ms>=?""",
+              (int(datetime.now(timezone.utc).timestamp()*1000)-3600000,)).fetchone()
+            liquidation_bins = db.execute("""SELECT
+              CAST(price / 10 AS INTEGER) * 10 AS price_bucket,
+              SUM(CASE WHEN side='BUY' THEN notional_usd ELSE 0 END) AS buy_usd,
+              SUM(CASE WHEN side='SELL' THEN notional_usd ELSE 0 END) AS sell_usd,
+              COUNT(*) AS event_count
+              FROM liquidation_events WHERE symbol='ETHUSDT' AND event_time_ms>=?
+              GROUP BY price_bucket ORDER BY (buy_usd + sell_usd) DESC LIMIT 20""",
+              (int(datetime.now(timezone.utc).timestamp()*1000)-3600000,)).fetchall()
         return {"ticker": dict(ticker) if ticker else None,
                 "snapshots": [dict(x) for x in snapshots],
                 "orderbook": dict(book) if book else None,
                 "candles": [dict(x) for x in candles],
                 "btc_candles": [dict(x) for x in btc_candles],
                 "feed_status": [dict(x) for x in status],
-                "spot_flow": dict(spot_rows) if spot_rows else None}
+                "spot_flow": dict(spot_rows) if spot_rows else None,
+                "liquidations": dict(liquidation_rows) if liquidation_rows else None,
+                "liquidation_bins": [dict(x) for x in liquidation_bins]}
