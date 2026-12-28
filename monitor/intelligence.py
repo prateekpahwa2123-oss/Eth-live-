@@ -7,6 +7,7 @@ feeds. Public OI/prints cannot prove who opened or closed a position.
 from collections import defaultdict
 from datetime import datetime, timezone
 from .market_intelligence import build_market_reports
+from .debate import review_specialists
 
 
 def _number(value):
@@ -136,11 +137,12 @@ def build_intelligence(instruments, trades, history, market_context=None):
         market_reports["futures"],
         analyze_volatility(history),
         _report("Spot & macro", "FEED_MISSING", limitations=["No spot CVD, exchange flows, ETF flow or macro event feed connected."]),
-        _report("Independent risk & verification", "PENDING", limitations=["Independent invalidation and historical false-breakout tests are not yet implemented."]),
     ]
 
-    available = [r for r in reports if r["status"] == "PARTIAL"]
-    # Correlated option-derived reports are not enough to issue a trade verdict.
+    review = review_specialists(reports)
+    reports.append(review["report"])
+    # Directional fusion uses independent market domains only; option-derived reports are not double-counted.
+    available = [r for r in reports if r["status"] == "PARTIAL" and r["agent"] in {"Technical analysis", "Liquidity intelligence", "Futures & leverage", "Spot & macro"}]
     independent_required = {"Technical analysis", "Futures & leverage", "Spot & macro"}
     missing_critical = sorted(independent_required.intersection(
         r["agent"] for r in reports if r["status"] != "PARTIAL"
@@ -166,6 +168,7 @@ def build_intelligence(instruments, trades, history, market_context=None):
         "reason": reason,
         "reports": reports,
         "missing_critical_feeds": missing_critical,
+        "debate": review,
         "limitations": ["No probability is presented until historical outcomes are backtested.",
                         "No institutional or dealer position is directly observable from these public feeds."],
     }
