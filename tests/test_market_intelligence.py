@@ -44,7 +44,7 @@ class MarketSpecialistTests(unittest.TestCase):
 
     def test_technical_scores_a_rising_market_across_timeframes(self):
         candles = []
-        base = now_ms() - 999 * 60_000
+        base = (now_ms() // 60_000) * 60_000 - 999 * 60_000
         for i in range(1000):
             close = 2000 + i * 0.2
             candles.append({
