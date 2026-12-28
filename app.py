@@ -9,7 +9,7 @@ from monitor.config import DB_PATH, ALERTS_LIMIT
 from monitor.worker import start_worker
 from monitor.intelligence import build_intelligence
 from monitor.market_store import MarketStore
-from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike
+from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike, rank_strike_flow
 
 
 st.set_page_config(
@@ -419,6 +419,39 @@ with tab_options:
                 },
             )
             st.caption("This ranks unsigned gamma concentration from exchange Greeks and OI. Dealer long/short gamma and net GEX cannot be identified from public OI alone.")
+    if not df_all.empty:
+        st.subheader("Strike-level positioning clues · last 60m + retained OI/IV")
+        flow_rows = rank_strike_flow(instruments, trade_activity, option_history, spot, limit=40)
+        if flow_rows:
+            inside_rows = [row for row in flow_rows if row.get("distance_pct") is None or abs(row["distance_pct"]) <= 10]
+            outside_rows = [row for row in flow_rows if row.get("distance_pct") is not None and abs(row["distance_pct"]) > 10]
+            flow_df = pd.DataFrame(inside_rows)
+            if not flow_df.empty:
+                st.dataframe(
+                    flow_df.drop(columns=["rank_score"]),
+                    use_container_width=True, hide_index=True,
+                    column_config={
+                        "strike": st.column_config.NumberColumn("Strike", format="$%.0f"),
+                        "distance_pct": st.column_config.NumberColumn("From spot", format="%+.2f%%"),
+                        "buy_aggressor_usd": st.column_config.NumberColumn("Buy aggressor USD", format="$%.0f"),
+                        "sell_aggressor_usd": st.column_config.NumberColumn("Sell aggressor USD", format="$%.0f"),
+                        "net_aggressor_usd": st.column_config.NumberColumn("Net aggressor USD", format="%+$,.0f"),
+                        "activity_notional_usd": st.column_config.NumberColumn("Total activity USD", format="$%.0f"),
+                        "buy_aggressor_share_pct": st.column_config.NumberColumn("Buy share", format="%.1f%%"),
+                        "oi_change_pct": st.column_config.NumberColumn("OI change", format="%+.2f%%"),
+                        "iv_change": st.column_config.NumberColumn("IV change", format="%+.2f"),
+                    },
+                )
+            else:
+                st.info("No ranked contracts currently fall inside the default ±10% spot band.")
+            if outside_rows:
+                with st.expander(f"Other active strikes outside ±10% ({len(outside_rows)})"):
+                    st.dataframe(pd.DataFrame(outside_rows).drop(columns=["rank_score"]),
+                                 use_container_width=True, hide_index=True)
+        else:
+            st.info("Waiting for sufficient option aggressor activity to rank strikes.")
+        st.caption("Ranked by observed aggressor activity and retained OI/IV changes. Buy share is the observed aggressor split, not a buyer-versus-writer probability. OI build means both sides may be opening; these labels do not prove who opened, wrote or closed a position.")
+
     if df_all.empty:
         st.info("Waiting for the first Deribit ticker snapshots.")
     else:
