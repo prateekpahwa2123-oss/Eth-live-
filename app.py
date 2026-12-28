@@ -430,6 +430,11 @@ with tab_tech:
     c1.metric("LATEST PERP CLOSE", f"{latest:,.2f}" if latest is not None else "—")
     c2.metric("24H VOLUME-WEIGHTED VWAP", f"{vwap:,.2f}" if vwap is not None else "—")
     c3.metric("CANDLES RETAINED · 1M", f'{tech.get("candle_count_1m", 0):,}')
+    support = tech.get("support_levels") or []
+    resistance = tech.get("resistance_levels") or []
+    l1, l2 = st.columns(2)
+    l1.metric("NEAREST 15M SWING SUPPORT", f"{support[0]:,.2f}" if support else "—")
+    l2.metric("NEAREST 15M SWING RESISTANCE", f"{resistance[0]:,.2f}" if resistance else "—")
     frames = tech.get("timeframes") or []
     if frames:
         st.markdown("**Multi-timeframe trend and momentum**")
