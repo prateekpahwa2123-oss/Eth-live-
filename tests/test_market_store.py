@@ -17,6 +17,18 @@ class SpotTradePersistenceTests(unittest.TestCase):
             ])
             self.assertEqual(store.latest_spot_agg_id(), 102)
 
+    def test_latest_candle_tick_returns_incremental_cursor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = MarketStore(os.path.join(folder, "market.sqlite"))
+            self.assertIsNone(store.latest_candle_tick("ETH-PERPETUAL"))
+            store.save_candles("ETH-PERPETUAL", "1", {
+                "ticks": [60000, 120000],
+                "open": [2000, 2001], "high": [2002, 2003],
+                "low": [1999, 2000], "close": [2001, 2002],
+                "volume": [10, 12],
+            })
+            self.assertEqual(store.latest_candle_tick("ETH-PERPETUAL"), 120000)
+
     def test_feed_error_preserves_last_success_timestamp(self):
         with tempfile.TemporaryDirectory() as folder:
             store = MarketStore(os.path.join(folder, "market.sqlite"))
