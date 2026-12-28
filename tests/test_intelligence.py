@@ -40,7 +40,7 @@ class IntelligenceTests(unittest.TestCase):
         self.assertTrue(any("not proof" in x.lower() for x in result["limitations"]))
 
 
-    def test_spot_tape_alone_does_not_replace_macro_confirmation(self):
+    def test_spot_tape_does_not_claim_unavailable_macro_confirmation(self):
         from datetime import datetime, timezone
         now = int(datetime.now(timezone.utc).timestamp() * 1000)
         candles = [{"tick_ms": now - (80-i)*60000, "close": 2000+i} for i in range(80)]
@@ -55,8 +55,9 @@ class IntelligenceTests(unittest.TestCase):
                           "sell_usd": 30000, "trade_count": 100},
         }
         result = build_intelligence([], [], [], context)
-        self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
-        self.assertIn("ETF / exchange-flow / macro confirmation", result["missing_critical_feeds"])
+        self.assertNotIn("ETF / exchange-flow / macro confirmation", result["missing_critical_feeds"])
+        self.assertTrue(any("ETF flows" in limitation for report in result["reports"]
+                            for limitation in report["limitations"]))
 
     def test_unintegrated_optional_macro_feeds_are_not_permanent_hard_gate(self):
         from datetime import datetime, timezone
