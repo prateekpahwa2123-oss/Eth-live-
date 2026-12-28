@@ -14,7 +14,8 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 
 - Historical option OI/IV snapshots are retained in SQLite; current options analysis remains probabilistic and does not infer buyer/writer identity from OI alone.
 - Public Deribit polling collects ETH perpetual ticker/funding/basis, top-of-book depth snapshots and one-minute perpetual candles.
-- Public Binance ETHUSDT aggregated spot trades are sampled for rolling aggressor-side spot CVD.
+- Public Binance ETHUSDT aggregated spot trades are ingested incrementally by aggregate-trade ID for rolling aggressor-side spot CVD.
+- Deribit BTC-PERPETUAL 1m candles are collected to calculate fresh, timestamp-aligned BTC/ETH return correlation as context (not a directional signal).
 - Deterministic specialists cover options positioning, option trade flow, technical indicators, order-book depth, futures/leverage, volatility, spot tape and independent risk review.
 - The controller only considers independent market domains for directional fusion; options-derived modules are not counted as independent confirmation.
 - Conflicting independent specialist scores are surfaced as unresolved challenges rather than averaged into a false consensus.
