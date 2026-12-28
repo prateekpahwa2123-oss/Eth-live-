@@ -148,6 +148,8 @@ def build_intelligence(instruments, trades, history, market_context=None):
     missing_critical = sorted(independent_required.intersection(
         r["agent"] for r in reports if r["status"] != "PARTIAL"
     ))
+    if any("ETF flows" in limitation for report in reports for limitation in report.get("limitations", [])):
+        missing_critical.append("ETF / exchange-flow / BTC / macro confirmation")
     if len(available) < 3 or missing_critical:
         verdict = "NO RELIABLE SIGNAL"
         confidence = "LOW"
