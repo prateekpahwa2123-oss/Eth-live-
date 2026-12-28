@@ -34,8 +34,8 @@ def evaluate_leading_setup(context):
         "invalidation": "No valid early setup identified.",
         "freshness": "UNAVAILABLE",
     }
-    if len(candles) < 41 or not _fresh(candles[-1].get("tick_ms"), 180):
-        result["risks"].append("Need at least 41 recent 1m candles (20 prior range candles plus the latest candle) with a fresh last candle.")
+    if len(candles) < 43 or not _fresh(candles[-1].get("tick_ms"), 180):
+        result["risks"].append("Need at least 43 recent 1m candles (20 prior range candles, 20 compression-baseline candles and a 3-candle acceptance window) with a fresh last candle.")
         return result
 
     closes = [_num(x.get("close")) for x in candles]
@@ -45,16 +45,16 @@ def evaluate_leading_setup(context):
     lows = [_num(x.get("low")) if _num(x.get("low")) is not None else _num(x.get("close")) for x in candles]
     volumes = [_num(x.get("volume")) or 0.0 for x in candles]
     last = closes[-1]
-    # Use the 20 completed candles BEFORE the latest candle as the reference range.
-    # Including the current candle makes close-above-high / close-below-low tests impossible.
-    recent_high = max(x for x in highs[-21:-1] if x is not None)
-    recent_low = min(x for x in lows[-21:-1] if x is not None)
-    prior_high = max(x for x in highs[-41:-21] if x is not None)
-    prior_low = min(x for x in lows[-41:-21] if x is not None)
+    # Keep the last three candles out of the reference range so we can test
+    # breakout acceptance/rejection against the same fixed 20-candle boundary.
+    recent_high = max(x for x in highs[-23:-3] if x is not None)
+    recent_low = min(x for x in lows[-23:-3] if x is not None)
+    prior_high = max(x for x in highs[-43:-23] if x is not None)
+    prior_low = min(x for x in lows[-43:-23] if x is not None)
     range_pct = (recent_high - recent_low) / last if last else 0.0
     prior_range_pct = (prior_high - prior_low) / last if last else 0.0
-    volume_recent = mean(volumes[-5:])
-    volume_base = mean(volumes[-20:-5]) if mean(volumes[-20:-5]) > 0 else 0.0
+    volume_recent = mean(volumes[-3:])
+    volume_base = mean(volumes[-18:-3]) if mean(volumes[-18:-3]) > 0 else 0.0
     volume_ratio = volume_recent / volume_base if volume_base else None
 
     score = 0.0
@@ -140,17 +140,57 @@ def evaluate_leading_setup(context):
     else:
         risks.append("Fresh order-book depth unavailable.")
 
-    # Detect completed moves separately so the early-warning label cannot chase them.
-    breakout = last > recent_high * 1.0005
-    breakdown = last < recent_low * 0.9995
-    if breakout or breakdown:
-        result["stage"] = "CONFIRMED_OR_EXTENDED"
-        result["bias"] = "BULLISH" if breakout else "BEARISH"
+    # Separate a one-candle break attempt from acceptance and rejection.
+    upper_trigger = recent_high * 1.0005
+    lower_trigger = recent_low * 0.9995
+    test_closes = closes[-3:]
+    upside_closes = sum(value > upper_trigger for value in test_closes)
+    downside_closes = sum(value < lower_trigger for value in test_closes)
+    failed_upside = any(value > upper_trigger for value in test_closes[:-1]) and last <= recent_high
+    failed_downside = any(value < lower_trigger for value in test_closes[:-1]) and last >= recent_low
+
+    if failed_upside or failed_downside:
+        result["stage"] = "FAILED_BREAKOUT"
+        result["bias"] = "BEARISH" if failed_upside else "BULLISH"
         result["score"] = round(max(-1.0, min(1.0, score)), 3)
         result["early_warning"] = False
-        result["evidence"] = evidence + ["Price has already moved beyond the recent range; this is not classified as an early entry signal."]
-        result["risks"] = risks + ["Do not relabel a completed range break as an early warning; wait for retest/acceptance and fresh risk definition."]
-        result["invalidation"] = "A failed retest back inside the prior range invalidates the breakout/breakdown thesis."
+        result["evidence"] = evidence + [
+            "A recent close moved beyond the reference range but price returned inside it; this is classified as a rejected breakout attempt."
+        ]
+        result["risks"] = risks + [
+            "Rejection can precede a reversal but is not confirmation by itself; wait for fresh follow-through."
+        ]
+        result["invalidation"] = (
+            f"Failed upside-break thesis invalid if price reclaims and holds above {recent_high:,.2f}."
+            if failed_upside else
+            f"Failed downside-break thesis invalid if price loses and holds below {recent_low:,.2f}."
+        )
+        result["freshness"] = "FRESH"
+        return result
+
+    breakout_attempt = last > upper_trigger
+    breakdown_attempt = last < lower_trigger
+    if breakout_attempt or breakdown_attempt:
+        direction = "BULLISH" if breakout_attempt else "BEARISH"
+        accepted_closes = upside_closes if breakout_attempt else downside_closes
+        accepted = accepted_closes >= 2 and volume_ratio is not None and volume_ratio >= 1.25
+        result["stage"] = "CONFIRMED_OR_EXTENDED" if accepted else "BREAKOUT_ATTEMPT"
+        result["bias"] = direction
+        result["score"] = round(max(-1.0, min(1.0, score)), 3)
+        result["early_warning"] = False
+        result["evidence"] = evidence + [
+            f"{accepted_closes}/3 recent closes are beyond the reference range; recent-volume ratio is {volume_ratio:.2f}x."
+            if volume_ratio is not None else
+            f"{accepted_closes}/3 recent closes are beyond the reference range; volume confirmation is unavailable."
+        ]
+        result["risks"] = risks + ([] if accepted else [
+            "Breakout is not accepted yet: require at least 2 of 3 closes beyond the range and 1.25x recent-volume confirmation."
+        ])
+        result["invalidation"] = (
+            f"Bullish attempt invalid if price closes back below {recent_high:,.2f}."
+            if breakout_attempt else
+            f"Bearish attempt invalid if price closes back above {recent_low:,.2f}."
+        )
         result["freshness"] = "FRESH"
         return result
 
@@ -170,9 +210,26 @@ def evaluate_leading_setup(context):
     else:
         stage = "NO_SETUP"
         early = False
+    risk_reward = None
+    if bias in ("BULLISH", "BEARISH"):
+        trigger = recent_high if bias == "BULLISH" else recent_low
+        stop = recent_low if bias == "BULLISH" else recent_high
+        risk = abs(trigger - stop)
+        if risk > 0:
+            target = trigger + risk if bias == "BULLISH" else trigger - risk
+            risk_reward = {
+                "entry_trigger": round(trigger, 2),
+                "invalidation_price": round(stop, 2),
+                "measured_move_target": round(target, 2),
+                "risk_pct": round(risk / trigger * 100, 3) if trigger else None,
+                "reward_pct": round(risk / trigger * 100, 3) if trigger else None,
+                "risk_reward_ratio": 1.0,
+                "method": "Illustrative 1x compressed-range-height measured move; not a forecast or trade instruction.",
+            }
     result.update({
         "stage": stage, "bias": bias, "score": round(max(-1.0, min(1.0, score)), 3),
         "early_warning": early, "evidence": evidence, "risks": risks,
+        "risk_reward": risk_reward,
         "invalidation": (
             f"Bullish watch invalid if price loses the compressed-range low ({recent_low:,.2f})."
             if bias == "BULLISH" else
