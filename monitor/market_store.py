@@ -27,6 +27,11 @@ class MarketStore:
               open REAL, high REAL, low REAL, close REAL, volume REAL,
               PRIMARY KEY(instrument, resolution, tick_ms));
             CREATE INDEX IF NOT EXISTS idx_candles_time ON eth_candles(instrument, resolution, tick_ms);
+            CREATE TABLE IF NOT EXISTS spot_trades (
+              agg_id INTEGER PRIMARY KEY, trade_time_ms INTEGER NOT NULL,
+              price REAL NOT NULL, quantity REAL NOT NULL, quote_quantity REAL NOT NULL,
+              buyer_is_maker INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS idx_spot_trades_time ON spot_trades(trade_time_ms);
             CREATE TABLE IF NOT EXISTS market_feed_status (
               feed TEXT PRIMARY KEY, last_success_ms INTEGER, last_error TEXT);
             """)
@@ -74,6 +79,22 @@ class MarketStore:
                   (instrument,resolution,tick_ms,open,high,low,close,volume)
                   VALUES(?,?,?,?,?,?,?,?)""", rows)
 
+
+    def save_spot_trades(self, trades):
+        rows = []
+        for trade in trades or []:
+            try:
+                rows.append((int(trade["a"]), int(trade["T"]), float(trade["p"]),
+                             float(trade["q"]), float(trade.get("quoteQty") or float(trade["p"]) * float(trade["q"])),
+                             1 if trade.get("m") else 0))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if rows:
+            with self.connect() as db:
+                db.executemany("""INSERT OR IGNORE INTO spot_trades
+                  (agg_id,trade_time_ms,price,quantity,quote_quantity,buyer_is_maker)
+                  VALUES(?,?,?,?,?,?)""", rows)
+
     def set_feed_status(self, feed, error=None):
         now = int(datetime.now(timezone.utc).timestamp() * 1000)
         with self.connect() as db:
@@ -96,8 +117,14 @@ class MarketStore:
               WHERE instrument='ETH-PERPETUAL' AND resolution='1'
               AND tick_ms>=? ORDER BY tick_ms""", (cutoff,)).fetchall()
             status = db.execute("SELECT * FROM market_feed_status").fetchall()
+            spot_rows = db.execute("""SELECT
+              SUM(CASE WHEN buyer_is_maker=0 THEN quote_quantity ELSE 0 END) AS buy_usd,
+              SUM(CASE WHEN buyer_is_maker=1 THEN quote_quantity ELSE 0 END) AS sell_usd,
+              COUNT(*) AS trade_count, MAX(trade_time_ms) AS last_trade_ms
+              FROM spot_trades WHERE trade_time_ms>=?""", (int(datetime.now(timezone.utc).timestamp()*1000)-3600000,)).fetchone()
         return {"ticker": dict(ticker) if ticker else None,
                 "snapshots": [dict(x) for x in snapshots],
                 "orderbook": dict(book) if book else None,
                 "candles": [dict(x) for x in candles],
-                "feed_status": [dict(x) for x in status]}
+                "feed_status": [dict(x) for x in status],
+                "spot_flow": dict(spot_rows) if spot_rows else None}
