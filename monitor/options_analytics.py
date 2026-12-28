@@ -1,4 +1,25 @@
 """Transparent option-chain analytics calculated from currently tracked OI."""
+from datetime import datetime, timezone
+
+
+def _recent_history(rows, max_age_seconds=60 * 60, latest_max_age_seconds=180):
+    """Keep only non-future OI/IV samples from a recent window with a fresh latest sample."""
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    cutoff = now_ms - max_age_seconds * 1000
+    recent = []
+    for row in rows or []:
+        try:
+            stamp = int(row.get("observed_at_ms") or 0)
+        except (TypeError, ValueError):
+            continue
+        if cutoff <= stamp <= now_ms:
+            recent.append(row)
+    recent.sort(key=lambda row: int(row.get("observed_at_ms") or 0))
+    if len(recent) < 2 or now_ms - int(recent[-1].get("observed_at_ms") or 0) > latest_max_age_seconds * 1000:
+        return []
+    return recent
+
+
 
 
 def max_pain_by_expiry(instruments, spot=None):
@@ -153,10 +174,7 @@ def rank_strike_flow(instruments, activity, history, spot=None, limit=30):
 
         total = buy + sell
         imbalance = (buy - sell) / total if total > 0 else 0.0
-        samples = sorted(
-            history_by_contract.get(name, []),
-            key=lambda row: float(row.get("observed_at_ms") or 0),
-        )
+        samples = _recent_history(history_by_contract.get(name, []))
         oi_change_pct = None
         iv_change = None
         if len(samples) >= 2:
