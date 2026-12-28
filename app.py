@@ -271,6 +271,20 @@ with tab_intel:
     else:
         st.caption("No Binance ETHUSDT forced-liquidation events retained in the last hour.")
     st.caption("This is Binance USD-M's public ETHUSDT force-order stream, not total-market liquidations or a predictive liquidation heatmap.")
+    st.subheader("Controller signal outcome tracking")
+    validation = market_context.get("forecast_validation") or {}
+    v1, v2, v3 = st.columns(3)
+    for column, horizon in zip((v1, v2, v3), ("4h", "12h", "24h")):
+        item = validation.get(horizon) or {}
+        evaluated = int(item.get("evaluated") or 0)
+        directional = int(item.get("directional_signals") or 0)
+        rate = item.get("hit_rate")
+        column.metric(
+            f"{horizon.upper()} OUTCOMES",
+            f"{evaluated:,}",
+            f"{rate:.1%} directional hit rate · n={directional}" if rate is not None else f"Directional samples: {directional}",
+        )
+    st.caption("The controller records one snapshot per 5-minute bucket and checks its later price direction after 4h/12h/24h. Hit rates are historical directional checks, not calibrated future probabilities; small samples are unreliable.")
 
 with tab_overview:
     st.subheader("Market snapshot")
