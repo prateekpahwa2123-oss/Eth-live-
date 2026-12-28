@@ -1,4 +1,5 @@
 import unittest
+import json
 from datetime import datetime, timezone
 
 from monitor.market_intelligence import (
@@ -38,13 +39,20 @@ class MarketSpecialistTests(unittest.TestCase):
         self.assertEqual([x["timeframe"] for x in snapshot["timeframes"]], ["1m", "5m", "15m"])
         self.assertIsNotNone(snapshot["vwap_24h"])
 
-    def test_liquidity_uses_fresh_depth_not_missing_data(self):
+    def test_liquidity_uses_fresh_depth_and_flags_large_book_walls(self):
+        levels = {
+            "bids": [[2000, 0.1], [1999, 0.1], [1998, 6]],
+            "asks": [[2001, 0.1], [2002, 0.1], [2003, 6]],
+        }
         report = analyze_liquidity({"orderbook": {
             "observed_at_ms": now_ms(), "bid_depth_usd": 200000,
-            "ask_depth_usd": 100000, "imbalance": 1/3, "spread_bps": 2
+            "ask_depth_usd": 100000, "imbalance": 1/3, "spread_bps": 2,
+            "levels_json": json.dumps(levels),
         }})
         self.assertEqual(report["status"], "PARTIAL")
         self.assertEqual(report["bias"], "BID DEPTH HEAVIER")
+        self.assertTrue(any("Large bid wall" in x for x in report["evidence"]))
+        self.assertTrue(any("Large ask wall" in x for x in report["evidence"]))
 
     def test_spot_cvd_is_partial_and_discloses_missing_etf_flows(self):
         from monitor.market_intelligence import analyze_spot_macro
