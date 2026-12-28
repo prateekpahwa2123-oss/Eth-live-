@@ -155,6 +155,7 @@ def build_intelligence(instruments, trades, history, market_context=None):
     ))
     if any("ETF flows" in limitation for report in reports for limitation in report.get("limitations", [])):
         missing_critical.append("ETF / exchange-flow / BTC / macro confirmation")
+    directional_score = None
     if len(available) < 3 or missing_critical:
         verdict = "NO RELIABLE SIGNAL"
         confidence = "LOW"
@@ -162,6 +163,7 @@ def build_intelligence(instruments, trades, history, market_context=None):
     else:
         # Conservative equal-weight fusion only after independent feeds exist.
         score = sum(r["score"] for r in available) / len(available)
+        directional_score = score
         if score >= 0.25:
             verdict, reason = "BULLISH", "Independent evidence is aligned bullish; verify price confirmation and invalidation."
         elif score <= -0.25:
@@ -173,6 +175,8 @@ def build_intelligence(instruments, trades, history, market_context=None):
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "verdict": verdict,
         "confidence": confidence,
+        "directional_score": directional_score,
+        "independent_domains": len(available),
         "reason": reason,
         "reports": reports,
         "missing_critical_feeds": missing_critical,
