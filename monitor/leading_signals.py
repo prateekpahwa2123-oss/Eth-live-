@@ -34,8 +34,8 @@ def evaluate_leading_setup(context):
         "invalidation": "No valid early setup identified.",
         "freshness": "UNAVAILABLE",
     }
-    if len(candles) < 40 or not _fresh(candles[-1].get("tick_ms"), 180):
-        result["risks"].append("Need at least 40 recent 1m candles with a fresh last candle.")
+    if len(candles) < 41 or not _fresh(candles[-1].get("tick_ms"), 180):
+        result["risks"].append("Need at least 41 recent 1m candles (20 prior range candles plus the latest candle) with a fresh last candle.")
         return result
 
     closes = [_num(x.get("close")) for x in candles]
@@ -43,12 +43,12 @@ def evaluate_leading_setup(context):
     lows = [_num(x.get("low")) for x in candles]
     volumes = [_num(x.get("volume")) or 0.0 for x in candles]
     last = closes[-1]
-    recent = candles[-20:]
-    prior = candles[-40:-20]
-    recent_high = max(x for x in highs[-20:] if x is not None)
-    recent_low = min(x for x in lows[-20:] if x is not None)
-    prior_high = max(x for x in highs[-40:-20] if x is not None)
-    prior_low = min(x for x in lows[-40:-20] if x is not None)
+    # Use the 20 completed candles BEFORE the latest candle as the reference range.
+    # Including the current candle makes close-above-high / close-below-low tests impossible.
+    recent_high = max(x for x in highs[-21:-1] if x is not None)
+    recent_low = min(x for x in lows[-21:-1] if x is not None)
+    prior_high = max(x for x in highs[-41:-21] if x is not None)
+    prior_low = min(x for x in lows[-41:-21] if x is not None)
     range_pct = (recent_high - recent_low) / last if last else 0.0
     prior_range_pct = (prior_high - prior_low) / last if last else 0.0
     volume_recent = mean(volumes[-5:])
