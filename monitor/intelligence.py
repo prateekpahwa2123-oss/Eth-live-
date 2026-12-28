@@ -6,6 +6,7 @@ feeds. Public OI/prints cannot prove who opened or closed a position.
 """
 from collections import defaultdict
 from datetime import datetime, timezone
+from .market_intelligence import build_market_reports
 
 
 def _number(value):
@@ -125,13 +126,14 @@ def analyze_volatility(history):
                    ["Not delta-matched skew or a complete term structure.", "IV movement alone is not directional."])
 
 
-def build_intelligence(instruments, trades, history):
+def build_intelligence(instruments, trades, history, market_context=None):
+    market_reports = build_market_reports(market_context or {})
     reports = [
         analyze_options_positioning(instruments, trades, history),
         analyze_trade_flow(trades),
-        _report("Technical analysis", "FEED_MISSING", limitations=["No synchronized ETH OHLC candles or indicator history connected."]),
-        _report("Liquidity intelligence", "FEED_MISSING", limitations=["No order-book depth, sweep history or liquidation map connected."]),
-        _report("Futures & leverage", "FEED_MISSING", limitations=["No perpetual futures OI, funding, basis or liquidation feed connected."]),
+        market_reports["technical"],
+        market_reports["liquidity"],
+        market_reports["futures"],
         analyze_volatility(history),
         _report("Spot & macro", "FEED_MISSING", limitations=["No spot CVD, exchange flows, ETF flow or macro event feed connected."]),
         _report("Independent risk & verification", "PENDING", limitations=["Independent invalidation and historical false-breakout tests are not yet implemented."]),
