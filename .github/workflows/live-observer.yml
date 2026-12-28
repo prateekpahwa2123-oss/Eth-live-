@@ -1,6 +1,12 @@
 name: ETH Intelligence Live Observer
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/live-observer.yml"
+      - "tools/live_observer.py"
+      - "requirements-dev.txt"
   workflow_dispatch:
     inputs:
       duration:
