@@ -28,7 +28,7 @@ class PublicMarketPoller:
     def __init__(self, store=None):
         self.store = store or MarketStore()
         self.last_candle_poll = 0
-        self.last_funding_poll = 0
+        self.last_btc_candle_poll = 0
 
     async def _call(self, method, params):
         return await asyncio.to_thread(_get, method, params)
@@ -83,6 +83,20 @@ class PublicMarketPoller:
                 self.store.set_feed_status(feed, exc)
 
         now = int(time.time() * 1000)
+        if now - self.last_btc_candle_poll >= 60_000:
+            try:
+                result = await self._call("public/get_tradingview_chart_data", {
+                    "instrument_name": "BTC-PERPETUAL",
+                    "start_timestamp": now - 48 * 60 * 60 * 1000,
+                    "end_timestamp": now,
+                    "resolution": "1",
+                })
+                self.store.save_candles("BTC-PERPETUAL", "1", result)
+                self.store.set_feed_status("btc_ohlc_1m")
+                self.last_btc_candle_poll = now
+            except Exception as exc:
+                self.store.set_feed_status("btc_ohlc_1m", exc)
+
         if now - self.last_candle_poll >= 60_000:
             try:
                 result = await self._call("public/get_tradingview_chart_data", {
