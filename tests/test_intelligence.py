@@ -35,7 +35,7 @@ class IntelligenceTests(unittest.TestCase):
         }
         result = build_intelligence([], [], [], context)
         self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
-        self.assertIn("ETF / exchange-flow / BTC / macro confirmation", result["missing_critical_feeds"])
+        self.assertIn("ETF / exchange-flow / macro confirmation", result["missing_critical_feeds"])
 
     def test_options_oi_change_is_weighted_by_starting_open_interest(self):
         instruments = [
