@@ -17,6 +17,22 @@ class SpotTradePersistenceTests(unittest.TestCase):
             ])
             self.assertEqual(store.latest_spot_agg_id(), 102)
 
+    def test_feed_error_preserves_last_success_timestamp(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = MarketStore(os.path.join(folder, "market.sqlite"))
+            store.set_feed_status("sample_feed")
+            with store.connect() as db:
+                before = db.execute(
+                    "SELECT last_success_ms FROM market_feed_status WHERE feed='sample_feed'"
+                ).fetchone()["last_success_ms"]
+            store.set_feed_status("sample_feed", "temporary network error")
+            with store.connect() as db:
+                row = db.execute(
+                    "SELECT last_success_ms,last_error FROM market_feed_status WHERE feed='sample_feed'"
+                ).fetchone()
+            self.assertEqual(row["last_success_ms"], before)
+            self.assertIn("temporary network error", row["last_error"])
+
     def test_liquidation_order_updates_replace_cumulative_quantity(self):
         with tempfile.TemporaryDirectory() as folder:
             store = MarketStore(os.path.join(folder, "market.sqlite"))
