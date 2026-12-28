@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 import websockets
 
@@ -51,8 +51,23 @@ class DeribitMonitor:
             {"currency": CURRENCY, "kind": "option", "expired": False},
         )
 
+    @staticmethod
+    def is_monthly_expiry(expiration_timestamp):
+        """Deribit monthly ETH options expire on the last Friday of the month."""
+        try:
+            expiry = datetime.fromtimestamp(float(expiration_timestamp) / 1000, timezone.utc).date()
+        except (TypeError, ValueError, OSError, OverflowError):
+            return False
+        if expiry.weekday() != 4:
+            return False
+        last_day = (expiry.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        while last_day.weekday() != 4:
+            last_day -= timedelta(days=1)
+        return expiry == last_day
+
     async def choose_instruments(self, instruments):
-        # Include all strikes for the nearest active expiries; no strike filter until spot is known.
+        # Include all strikes for nearest expiries plus the nearest monthly expiry,
+        # even when daily/weekly expiries would otherwise push it outside the cap.
         valid = [
             item
             for item in instruments
@@ -60,17 +75,17 @@ class DeribitMonitor:
             and item.get("is_active")
             and item.get("instrument_name")
         ]
-        expiries = sorted(
-            {
-                item.get("expiration_timestamp")
-                for item in valid
-                if item.get("expiration_timestamp")
-            }
-        )
-        chosen_expiries = set(expiries[:MAX_EXPIRIES])
-        return [
-            item
+        expiries = sorted({
+            item.get("expiration_timestamp")
             for item in valid
+            if item.get("expiration_timestamp")
+        })
+        chosen_expiries = set(expiries[:MAX_EXPIRIES])
+        monthly = [expiry for expiry in expiries if self.is_monthly_expiry(expiry)]
+        if monthly:
+            chosen_expiries.add(monthly[0])
+        return [
+            item for item in valid
             if item.get("expiration_timestamp") in chosen_expiries
         ]
 
