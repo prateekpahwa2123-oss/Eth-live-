@@ -33,7 +33,7 @@ def _recent_oi_snapshots(snapshots, max_age_seconds=60 * 60, latest_max_age_seco
         if now_ms - max_age_seconds * 1000 <= stamp <= now_ms:
             rows.append(row)
     rows.sort(key=lambda row: int(row.get("observed_at_ms") or 0))
-    if not rows or now_ms - int(rows[-1].get("observed_at_ms") or 0) > latest_max_age_seconds * 1000:
+    if len(rows) < 2 or now_ms - int(rows[-1].get("observed_at_ms") or 0) > latest_max_age_seconds * 1000:
         return []
     return rows
 
