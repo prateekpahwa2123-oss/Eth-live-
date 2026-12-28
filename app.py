@@ -231,7 +231,7 @@ with tab_intel:
     profit = intelligence.get("profit_booking") or {}
     st.subheader("Profit protection · weakening-move alerts")
     p1, p2, p3 = st.columns(3)
-    p1.metric("Move direction", profit.get("move_direction", "UNKNOWN"))
+    p1.metric("Detected move", profit.get("move_direction", "UNKNOWN"))
     p2.metric("Protection status", profit.get("status", "UNAVAILABLE"))
     p3.metric("Suggested to book", f'{int(profit.get("book_percent") or 0)}%')
     st.progress(min(1.0, max(0.0, float(profit.get("book_percent") or 0) / 100)))
@@ -241,7 +241,7 @@ with tab_intel:
         st.write("• " + item)
     for item in profit.get("warnings", []):
         st.caption("Data caution: " + item)
-    st.caption("Booking percentages are staged rule-based prompts on the open position, not automatic orders, guaranteed exits or calibrated profit forecasts.")
+    st.caption("Booking percentages are staged rule-based prompts for a position aligned with the detected move. The dashboard does not know your actual entry, size or side; these are not automatic orders, guaranteed exits or calibrated profit forecasts.")
     if intelligence["missing_critical_feeds"]:
         st.warning("Critical independent feeds missing: " + ", ".join(intelligence["missing_critical_feeds"]))
     cards = st.columns(2)
