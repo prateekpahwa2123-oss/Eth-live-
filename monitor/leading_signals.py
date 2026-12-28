@@ -39,8 +39,10 @@ def evaluate_leading_setup(context):
         return result
 
     closes = [_num(x.get("close")) for x in candles]
-    highs = [_num(x.get("high")) for x in candles]
-    lows = [_num(x.get("low")) for x in candles]
+    # Some test/backfill sources expose close-only candles; use close as a conservative
+    # fallback range rather than failing the whole controller evaluation.
+    highs = [_num(x.get("high")) if _num(x.get("high")) is not None else _num(x.get("close")) for x in candles]
+    lows = [_num(x.get("low")) if _num(x.get("low")) is not None else _num(x.get("close")) for x in candles]
     volumes = [_num(x.get("volume")) or 0.0 for x in candles]
     last = closes[-1]
     # Use the 20 completed candles BEFORE the latest candle as the reference range.
