@@ -6,7 +6,7 @@ from itertools import combinations
 
 
 INDEPENDENT_DOMAINS = {
-    "Technical analysis", "Liquidity intelligence", "Futures & leverage", "Spot & macro", "Liquidation intelligence"
+    "Technical analysis", "Liquidity intelligence", "Futures & leverage", "Spot & macro"
 }
 
 
