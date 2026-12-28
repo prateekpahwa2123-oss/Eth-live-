@@ -1,5 +1,6 @@
 """Persistent storage for independent ETH perpetual, order-book and candle feeds."""
 import sqlite3
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from .config import DB_PATH
@@ -40,6 +41,14 @@ class MarketStore:
               quantity REAL NOT NULL, notional_usd REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_liquidations_time
               ON liquidation_events(symbol, event_time_ms);
+            CREATE TABLE IF NOT EXISTS controller_snapshots (
+              bucket_ms INTEGER PRIMARY KEY, observed_at_ms INTEGER NOT NULL,
+              spot_price REAL NOT NULL, verdict TEXT NOT NULL,
+              directional_score REAL, confidence TEXT,
+              independent_domains INTEGER NOT NULL, missing_feeds TEXT,
+              return_4h REAL, hit_4h INTEGER, evaluated_4h_ms INTEGER,
+              return_12h REAL, hit_12h INTEGER, evaluated_12h_ms INTEGER,
+              return_24h REAL, hit_24h INTEGER, evaluated_24h_ms INTEGER);
             """)
 
     def connect(self):
@@ -71,6 +80,82 @@ class MarketStore:
             db.execute("""INSERT INTO orderbook_snapshots
               (observed_at_ms,instrument,bid_depth_usd,ask_depth_usd,imbalance,spread_bps)
               VALUES(?,?,?,?,?,?)""", (now, instrument, bid_usd, ask_usd, imbalance, spread))
+
+    def save_controller_snapshot(self, observed_at_ms, spot_price, verdict,
+                                 directional_score=None, confidence="LOW",
+                                 independent_domains=0, missing_feeds=None):
+        try:
+            price = float(spot_price)
+            observed = int(observed_at_ms)
+        except (TypeError, ValueError):
+            return False
+        if price <= 0 or observed <= 0:
+            return False
+        bucket = observed - observed % 300_000
+        with self.connect() as db:
+            db.execute("""INSERT INTO controller_snapshots
+              (bucket_ms,observed_at_ms,spot_price,verdict,directional_score,
+               confidence,independent_domains,missing_feeds)
+              VALUES(?,?,?,?,?,?,?,?)
+              ON CONFLICT(bucket_ms) DO UPDATE SET
+              observed_at_ms=excluded.observed_at_ms,spot_price=excluded.spot_price,
+              verdict=excluded.verdict,directional_score=excluded.directional_score,
+              confidence=excluded.confidence,independent_domains=excluded.independent_domains,
+              missing_feeds=excluded.missing_feeds""",
+              (bucket, observed, price, str(verdict), directional_score,
+               str(confidence), int(independent_domains),
+               json.dumps(missing_feeds or [])))
+        return True
+
+    def evaluate_controller_snapshots(self, now_ms=None):
+        now = int(now_ms or datetime.now(timezone.utc).timestamp() * 1000)
+        evaluated = 0
+        horizons = (("4h", 4), ("12h", 12), ("24h", 24))
+        with self.connect() as db:
+            latest = db.execute("""SELECT MAX(tick_ms) AS latest_tick FROM eth_candles
+              WHERE instrument='ETH-PERPETUAL' AND resolution='1'""").fetchone()["latest_tick"]
+            if latest is None:
+                return 0
+            rows = db.execute("SELECT * FROM controller_snapshots WHERE spot_price>0").fetchall()
+            for row in rows:
+                for label, hours in horizons:
+                    if row[f"return_{label}"] is not None:
+                        continue
+                    target = int(row["observed_at_ms"]) + hours * 60 * 60 * 1000
+                    if int(latest) < target:
+                        continue
+                    future = db.execute("""SELECT close FROM eth_candles
+                      WHERE instrument='ETH-PERPETUAL' AND resolution='1'
+                      AND tick_ms>=? AND close IS NOT NULL
+                      ORDER BY tick_ms LIMIT 1""", (target,)).fetchone()
+                    if not future or not future["close"]:
+                        continue
+                    change = (float(future["close"]) / float(row["spot_price"]) - 1) * 100
+                    verdict = (row["verdict"] or "").upper()
+                    hit = None
+                    if verdict in ("BULLISH", "BEARISH"):
+                        hit = int((verdict == "BULLISH" and change > 0) or
+                                  (verdict == "BEARISH" and change < 0))
+                    db.execute(f"""UPDATE controller_snapshots SET
+                      return_{label}=?,hit_{label}=?,evaluated_{label}_ms=?
+                      WHERE bucket_ms=?""", (change, hit, now, row["bucket_ms"]))
+                    evaluated += 1
+        return evaluated
+
+    def forecast_validation(self):
+        result = {}
+        with self.connect() as db:
+            for label in ("4h", "12h", "24h"):
+                row = db.execute(f"""SELECT COUNT(return_{label}) AS evaluated,
+                  COUNT(hit_{label}) AS directional,
+                  AVG(hit_{label}) AS hit_rate
+                  FROM controller_snapshots WHERE return_{label} IS NOT NULL""").fetchone()
+                result[label] = {
+                    "evaluated": int(row["evaluated"] or 0),
+                    "directional_signals": int(row["directional"] or 0),
+                    "hit_rate": float(row["hit_rate"]) if row["hit_rate"] is not None else None,
+                }
+        return result
 
     def latest_candle_tick(self, instrument, resolution="1"):
         with self.connect() as db:
@@ -192,4 +277,5 @@ class MarketStore:
                 "feed_status": [dict(x) for x in status],
                 "spot_flow": dict(spot_rows) if spot_rows else None,
                 "liquidations": dict(liquidation_rows) if liquidation_rows else None,
-                "liquidation_bins": [dict(x) for x in liquidation_bins]}
+                "liquidation_bins": [dict(x) for x in liquidation_bins],
+                "forecast_validation": self.forecast_validation()}
