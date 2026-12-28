@@ -195,25 +195,60 @@ def analyze_futures(context):
 
 
 
+def _btc_eth_return_correlation(context):
+    eth = {int(x["tick_ms"]): float(x["close"]) for x in context.get("candles") or []
+           if x.get("tick_ms") is not None and x.get("close") is not None}
+    btc = {int(x["tick_ms"]): float(x["close"]) for x in context.get("btc_candles") or []
+           if x.get("tick_ms") is not None and x.get("close") is not None}
+    common = sorted(set(eth).intersection(btc))
+    if len(common) < 61:
+        return None, len(common)
+    eth_returns, btc_returns = [], []
+    for previous, current in zip(common, common[1:]):
+        if eth[previous] > 0 and btc[previous] > 0:
+            eth_returns.append((eth[current] / eth[previous]) - 1)
+            btc_returns.append((btc[current] / btc[previous]) - 1)
+    if len(eth_returns) < 60:
+        return None, len(common)
+    try:
+        from statistics import correlation
+        return correlation(eth_returns, btc_returns), len(common)
+    except (StatisticsError, ValueError, ZeroDivisionError):
+        return None, len(common)
+
+
 def analyze_spot_macro(context):
     flow = context.get("spot_flow") or {}
     last_trade = flow.get("last_trade_ms")
-    if not last_trade or not _fresh(last_trade, 120):
-        return _report("Spot & macro", "INSUFFICIENT_DATA",
-                       limitations=["No fresh Binance ETHUSDT spot trade flow in the last two minutes."])
-    buy = float(flow.get("buy_usd") or 0)
-    sell = float(flow.get("sell_usd") or 0)
+    fresh_flow = bool(last_trade and _fresh(last_trade, 120))
+    buy = float(flow.get("buy_usd") or 0) if fresh_flow else 0.0
+    sell = float(flow.get("sell_usd") or 0) if fresh_flow else 0.0
     total = buy + sell
-    if total <= 0:
-        return _report("Spot & macro", "INSUFFICIENT_DATA")
-    score = max(-1.0, min(1.0, (buy - sell) / total))
-    label = "BUY-AGGRESSOR SPOT" if score > 0.12 else "SELL-AGGRESSOR SPOT" if score < -0.12 else "BALANCED SPOT FLOW"
-    return _report("Spot & macro", "PARTIAL", label, score,
-                   [f"Binance ETHUSDT spot buy-aggressor notional · 60m: ${buy:,.0f}",
-                    f"Binance ETHUSDT spot sell-aggressor notional · 60m: ${sell:,.0f}",
-                    f"Spot trades sampled: {int(flow.get('trade_count') or 0)}"],
-                   ["One exchange's spot tape is not total market demand or exchange netflows.",
-                    "ETF flows, wallet/exchange flows, BTC correlation and macro-event feed remain unavailable."])
+    score = max(-1.0, min(1.0, (buy - sell) / total)) if total > 0 else 0.0
+    correlation_value, matched = _btc_eth_return_correlation(context)
+    evidence = []
+    limitations = [
+        "Binance spot tape is one venue, not total market demand or exchange netflows.",
+        "ETF flows, wallet/exchange netflows and macro-event feeds remain unavailable.",
+    ]
+    if fresh_flow and total > 0:
+        label = "BUY-AGGRESSOR SPOT" if score > 0.12 else "SELL-AGGRESSOR SPOT" if score < -0.12 else "BALANCED SPOT FLOW"
+        evidence.extend([
+            f"Binance ETHUSDT spot buy-aggressor notional · 60m: ${buy:,.0f}",
+            f"Binance ETHUSDT spot sell-aggressor notional · 60m: ${sell:,.0f}",
+            f"Spot trades sampled: {int(flow.get('trade_count') or 0)}",
+        ])
+    else:
+        label = "BTC CORRELATION CONTEXT ONLY"
+        limitations.append("No fresh Binance ETHUSDT spot trade flow in the last two minutes.")
+    if correlation_value is not None:
+        evidence.append(f"BTC/ETH 1m return correlation · matched candles: {matched}: {correlation_value:+.3f}")
+        limitations.append("BTC correlation is contextual co-movement, not a directional ETH signal.")
+    else:
+        limitations.append(f"BTC/ETH correlation unavailable: need at least 60 matched 1m return observations (matched candles: {matched}).")
+    if not evidence:
+        return _report("Spot & macro", "INSUFFICIENT_DATA", limitations=limitations)
+    return _report("Spot & macro", "PARTIAL", label, score, evidence, limitations)
 
 
 def build_market_reports(context):
