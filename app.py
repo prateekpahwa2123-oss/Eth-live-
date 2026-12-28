@@ -1,88 +1,347 @@
 import os
+from datetime import datetime, timezone, date
 import pandas as pd
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
+
 from monitor.store import Store
 from monitor.config import DB_PATH, ALERTS_LIMIT
 from monitor.worker import start_worker
+
+
+st.set_page_config(
+    page_title="ETH Intelligence | Deribit Monitor",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
 
 @st.cache_resource
 def launch_collector():
     return start_worker()
 
+
 launch_collector()
+st_autorefresh(interval=3000, key="eth_intelligence_refresh")
 
-st.set_page_config(page_title="ETH Deribit Monitor", page_icon="📈", layout="centered")
-st.markdown("""
-<style>
-.block-container {padding-top: 1.0rem; padding-bottom: 2rem; max-width: 1100px;}
-[data-testid="stMetric"] {padding: .65rem .7rem; border: 1px solid rgba(128,128,128,.22); border-radius: 12px;}
-[data-testid="stDataFrame"] {width: 100%; overflow-x: auto;}
-h1 {font-size: clamp(1.45rem, 5vw, 2.2rem) !important;}
-h2, h3 {font-size: clamp(1.1rem, 4vw, 1.45rem) !important;}
-@media (max-width: 640px) {
-  .block-container {padding-left: .8rem; padding-right: .8rem;}
-  [data-testid="stMetric"] {padding: .5rem;}
-  [data-testid="stMetricLabel"] {font-size: .78rem;}
-  [data-testid="stMetricValue"] {font-size: 1.15rem;}
-  [data-testid="stDataFrame"] {font-size: .8rem;}
-}
-</style>
-""", unsafe_allow_html=True)
-st.title("ETH Deribit Monitor")
-st.caption("Live public market data · event-driven alerts")
+st.markdown(
+    """
+    <style>
+    :root { color-scheme: dark; }
+    .stApp { background: radial-gradient(ellipse at 12% 0%, #14263a 0%, #0a1220 42%, #080d17 100%); }
+    .block-container { max-width: 1600px; padding-top: 1.15rem; padding-bottom: 2.5rem; }
+    [data-testid="stMetric"] {
+        background: linear-gradient(145deg, rgba(20,35,54,.96), rgba(13,24,39,.96));
+        border: 1px solid rgba(100,160,205,.20); border-radius: 14px;
+        padding: 13px 15px; min-height: 105px;
+    }
+    [data-testid="stMetricLabel"] { color: #9eb4ca !important; font-size: .78rem !important; }
+    [data-testid="stMetricValue"] { color: #f2f7ff !important; font-weight: 700; }
+    [data-testid="stMetricDelta"] { font-size: .78rem !important; }
+    h1, h2, h3 { letter-spacing: -.025em; }
+    h1 { font-size: clamp(1.65rem, 3vw, 2.45rem) !important; }
+    h2 { font-size: 1.25rem !important; }
+    h3 { font-size: 1.02rem !important; }
+    .eyebrow { color:#62d9f3; text-transform:uppercase; letter-spacing:.16em; font-size:.69rem; font-weight:800; }
+    .subtle { color:#8fa6bf; font-size:.82rem; }
+    .hero {
+        background: linear-gradient(115deg, rgba(17,39,61,.98), rgba(14,26,43,.96) 58%, rgba(25,25,48,.96));
+        border:1px solid rgba(91,176,220,.25); border-radius:18px;
+        padding:18px 20px; margin: 4px 0 18px 0;
+    }
+    .pill {
+        display:inline-block; padding:4px 9px; border-radius:999px; font-size:.7rem;
+        font-weight:800; letter-spacing:.04em; background:rgba(42,190,139,.13);
+        color:#6ee7b7; border:1px solid rgba(42,190,139,.28);
+    }
+    div[data-testid="stTabs"] button { font-weight:650; }
+    div[data-testid="stDataFrame"] { border:1px solid rgba(100,160,205,.17); border-radius:12px; overflow:hidden; }
+    div[data-testid="stExpander"] { border:1px solid rgba(100,160,205,.16); border-radius:12px; }
+    [data-testid="stAlert"] { border-radius:12px; }
+    @media (max-width: 700px) {
+        .block-container { padding-left:.75rem; padding-right:.75rem; }
+        [data-testid="stMetric"] { padding:9px 10px; min-height:88px; }
+        [data-testid="stMetricValue"] { font-size:1.15rem !important; }
+        div[data-testid="stDataFrame"] { font-size:.76rem; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
-st_autorefresh(interval=3000, key="refresh")
 store = Store(DB_PATH)
 status = store.get_status()
 summary = store.get_summary()
 alerts = store.get_alerts(ALERTS_LIMIT)
 instruments = store.get_instruments()
+recent_trades = store.get_recent_trades(100)
+trade_activity = store.get_trade_activity(60)
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Connection", "Connected" if status.get("connected") else "Disconnected")
-c2.metric("ETH index", f"${summary.get('underlying_price') or 0:,.2f}" if summary.get("underlying_price") else "—")
-c3.metric("Tracked options", f"{summary.get('tracked_count', 0):,}")
-c4.metric("Alerts (recent)", f"{len(alerts):,}")
+now_utc = datetime.now(timezone.utc)
 
-st.subheader("Market read")
-bias = summary.get("bias", "WAITING FOR DATA")
-st.markdown(f"### {bias}")
-st.caption(summary.get("bias_reason", "Waiting for enough live trade and ticker events to form a read."))
 
-left, right = st.columns([1.4, 1])
-with left:
-    st.subheader("Recent event alerts")
-    if alerts:
-        df = pd.DataFrame(alerts)
-        cols = [c for c in ["created_at", "severity", "event_type", "instrument", "message"] if c in df.columns]
-        st.dataframe(df[cols], use_container_width=True, hide_index=True)
+def parse_expiry(value):
+    try:
+        return datetime.strptime(str(value).upper(), "%d%b%y").date()
+    except (ValueError, TypeError):
+        return None
+
+
+def is_monthly_expiry(expiry_date):
+    if not expiry_date or expiry_date.weekday() != 4:
+        return False
+    next_week = expiry_date.replace(day=28)
+    while True:
+        try:
+            next_week = next_week.replace(day=next_week.day + 1)
+        except ValueError:
+            break
+    last_day = next_week
+    while last_day.weekday() != 4:
+        last_day = date.fromordinal(last_day.toordinal() - 1)
+    return expiry_date == last_day
+
+
+def fmt_num(value, digits=2):
+    try:
+        if pd.isna(value):
+            return "—"
+        return f"{float(value):,.{digits}f}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+df_all = pd.DataFrame(instruments)
+if not df_all.empty:
+    df_all["expiry_date"] = df_all["expiry"].apply(parse_expiry)
+    df_all["days_to_expiry"] = df_all["expiry_date"].apply(
+        lambda x: (x - now_utc.date()).days if x else None
+    )
+    df_all["option_side"] = df_all["option_type"].map({"C": "CALL", "P": "PUT"}).fillna(df_all["option_type"])
+    df_all["iv_pct"] = pd.to_numeric(df_all["mark_iv"], errors="coerce")
+    df_all["oi"] = pd.to_numeric(df_all["open_interest"], errors="coerce")
+    df_all["volume"] = pd.to_numeric(df_all["volume"], errors="coerce")
+
+# Header
+hleft, hright = st.columns([3, 1])
+with hleft:
+    st.markdown('<div class="eyebrow">Deribit · Live market intelligence</div>', unsafe_allow_html=True)
+    st.title("ETH INTELLIGENCE")
+    st.caption("Options positioning · volatility · market flow · technical context")
+with hright:
+    connected = bool(status.get("connected"))
+    st.markdown(
+        f'<div style="text-align:right;padding-top:12px"><span class="pill">'
+        f'{"● LIVE FEED CONNECTED" if connected else "● FEED DISCONNECTED"}'
+        f'</span><div class="subtle" style="margin-top:8px">Auto refresh · 3 seconds</div></div>',
+        unsafe_allow_html=True,
+    )
+
+spot = summary.get("underlying_price")
+metric_cols = st.columns(5)
+metric_cols[0].metric("ETH INDEX", f"${spot:,.2f}" if spot else "—")
+metric_cols[1].metric("OPTIONS TRACKED", f"{summary.get('tracked_count', 0):,}")
+metric_cols[2].metric("RECENT ALERTS", f"{len(alerts):,}")
+buy_total = sum(float(x.get("buy_usd") or 0) for x in trade_activity)
+sell_total = sum(float(x.get("sell_usd") or 0) for x in trade_activity)
+metric_cols[3].metric("BUY AGGRESSOR · 60M", f"${buy_total:,.0f}" if buy_total else "—")
+metric_cols[4].metric("SELL AGGRESSOR · 60M", f"${sell_total:,.0f}" if sell_total else "—")
+
+# Market read is deliberately labelled as tape flow, not directional intent.
+st.markdown('<div class="hero">', unsafe_allow_html=True)
+flow_label = summary.get("bias", "WAITING FOR TRADE FLOW")
+st.markdown('<div class="eyebrow">LIVE TAPE READ · LAST 10 MINUTES</div>', unsafe_allow_html=True)
+st.subheader(flow_label)
+st.markdown(f'<div class="subtle">{summary.get("bias_reason", "Waiting for live trade flow.")}</div>', unsafe_allow_html=True)
+st.markdown(
+    '<div class="subtle" style="margin-top:8px">Aggressor flow is executed trade direction. It does not by itself identify opening versus closing positions.</div>',
+    unsafe_allow_html=True,
+)
+st.markdown("</div>", unsafe_allow_html=True)
+
+tab_overview, tab_options, tab_flow, tab_vol, tab_tech, tab_alerts = st.tabs(
+    ["⌂  Overview", "◈  Options chain", "⇄  Trade flow", "◌  IV & volatility", "⌁  Technical confluence", "⚑  Alerts & health"]
+)
+
+with tab_overview:
+    st.subheader("Market snapshot")
+    a, b, c = st.columns(3)
+    a.metric("Call option volume", fmt_num(df_all.loc[df_all.get("option_type", pd.Series(dtype=str)) == "C", "volume"].sum()) if not df_all.empty else "—")
+    b.metric("Put option volume", fmt_num(df_all.loc[df_all.get("option_type", pd.Series(dtype=str)) == "P", "volume"].sum()) if not df_all.empty else "—")
+    c.metric("Tracked expiries", f"{df_all['expiry'].nunique():,}" if not df_all.empty else "0")
+
+    st.subheader("Highest traded strikes · last 60 minutes")
+    if trade_activity:
+        act = pd.DataFrame(trade_activity)
+        meta = df_all[["instrument", "strike", "option_side", "expiry", "open_interest", "mark_iv"]].drop_duplicates("instrument") if not df_all.empty else pd.DataFrame()
+        if not meta.empty:
+            act = act.merge(meta, left_on="instrument", right_on="instrument", how="left")
+        act["aggressor_premium_eth"] = act["buy_premium_eth"].fillna(0) + act["sell_premium_eth"].fillna(0)
+        act["buy_share_pct"] = (
+            act["buy_premium_eth"].fillna(0) /
+            act["aggressor_premium_eth"].replace(0, pd.NA) * 100
+        )
+        display = act.head(12).copy()
+        keep = ["instrument", "trade_count", "buy_count", "sell_count", "buy_premium_eth", "sell_premium_eth", "open_interest", "mark_iv"]
+        display = display[[x for x in keep if x in display.columns]]
+        st.dataframe(display, use_container_width=True, hide_index=True,
+                     column_config={
+                         "instrument": "Instrument", "trade_count": "Trades",
+                         "buy_count": "Buy aggressor", "sell_count": "Sell aggressor",
+                         "buy_premium_eth": st.column_config.NumberColumn("Buy premium (ETH)", format="%.4f"),
+                         "sell_premium_eth": st.column_config.NumberColumn("Sell premium (ETH)", format="%.4f"),
+                         "open_interest": st.column_config.NumberColumn("Current OI", format="%.2f"),
+                         "mark_iv": st.column_config.NumberColumn("Mark IV", format="%.2f"),
+                     })
+        st.caption("Ranking uses recorded trade activity, not inferred position opening/closing. OI and IV shown are latest snapshots.")
     else:
-        st.info("No alerts yet. Alerts appear when live market events cross the configured thresholds.")
-with right:
-    st.subheader("Feed health")
-    st.write("**Last event:**", status.get("last_event_at") or "Waiting")
-    st.write("**Last error:**", status.get("last_error") or "None")
-    st.write("**Last instrument refresh:**", status.get("last_instrument_refresh") or "Waiting")
-    st.write("**Mode:**", "Public market data only")
-    st.caption("A disconnect or stale feed is shown here; alerts are not generated from stale data.")
+        st.info("Waiting for recorded option trades. The collector stores live trade prints as they arrive.")
 
-st.subheader("Options chain")
-if instruments:
-    df = pd.DataFrame(instruments)
-    preferred = ["instrument", "expiry", "strike", "option_type", "mark_price", "mark_iv", "open_interest",
-                 "volume", "best_bid_price", "best_ask_price", "delta", "gamma", "underlying_price", "updated_at"]
-    df = df[[c for c in preferred if c in df.columns]]
-    st.dataframe(df, use_container_width=True, hide_index=True)
-else:
-    st.info("Waiting for the first instrument/ticker snapshots.")
+    st.subheader("Feed status")
+    s1, s2, s3 = st.columns(3)
+    s1.metric("Connection", "Connected" if connected else "Disconnected")
+    s2.metric("Last market event", status.get("last_event_at") or "Waiting")
+    s3.metric("Last instrument refresh", status.get("last_instrument_refresh") or "Waiting")
+    if status.get("last_error"):
+        st.error(f"Feed error: {status['last_error']}")
 
-with st.expander("How to interpret this dashboard"):
+with tab_options:
+    st.subheader("Expiry-wise options intelligence")
+    st.caption("Only contracts currently subscribed and present in the local live snapshot are displayed.")
+    if df_all.empty:
+        st.info("Waiting for the first Deribit ticker snapshots.")
+    else:
+        filter_col, sort_col = st.columns([1.2, 1])
+        with filter_col:
+            bucket = st.selectbox("Expiry bucket", ["All tracked", "Near 7 days", "Weekly", "Monthly"], index=0)
+        with sort_col:
+            sort_by = st.selectbox("Rank strikes by", ["Strike", "Open interest", "Volume", "Mark IV"], index=0)
+        view = df_all.copy()
+        if bucket == "Near 7 days":
+            view = view[view["days_to_expiry"].between(0, 7, inclusive="both")]
+        elif bucket == "Weekly":
+            view = view[view["expiry_date"].apply(lambda x: bool(x and x.weekday() == 4))]
+        elif bucket == "Monthly":
+            view = view[view["expiry_date"].apply(is_monthly_expiry)]
+        if view.empty:
+            st.warning("No contracts in this bucket are currently present in the subscribed data.")
+        else:
+            sort_key = {"Strike": "strike", "Open interest": "open_interest", "Volume": "volume", "Mark IV": "mark_iv"}[sort_by]
+            view = view.sort_values(sort_key, ascending=(sort_by == "Strike"), na_position="last")
+            st.markdown("**Strike distribution · current tracked snapshot**")
+            pivot = view.pivot_table(index="strike", columns="option_side", values="open_interest", aggfunc="sum", fill_value=0)
+            if not pivot.empty:
+                st.bar_chart(pivot, height=230, use_container_width=True)
+            cols = ["instrument", "expiry", "days_to_expiry", "option_side", "strike", "mark_price", "mark_iv",
+                    "open_interest", "volume", "best_bid_price", "best_ask_price", "delta", "gamma", "updated_at"]
+            out = view[[x for x in cols if x in view.columns]].copy()
+            st.dataframe(
+                out, use_container_width=True, hide_index=True,
+                column_config={
+                    "instrument": "Contract", "expiry": "Expiry", "days_to_expiry": "Days",
+                    "option_side": "Type", "strike": st.column_config.NumberColumn("Strike", format="%.0f"),
+                    "mark_price": st.column_config.NumberColumn("Mark", format="%.6f"),
+                    "mark_iv": st.column_config.NumberColumn("IV", format="%.2f"),
+                    "open_interest": st.column_config.NumberColumn("OI", format="%.2f"),
+                    "volume": st.column_config.NumberColumn("Volume", format="%.2f"),
+                    "best_bid_price": "Bid", "best_ask_price": "Ask", "delta": "Delta", "gamma": "Gamma",
+                    "updated_at": "Updated (UTC)",
+                }
+            )
+            st.caption("The current collector subscribes to the nearest configured expiries. This view does not imply full exchange-wide expiry coverage.")
+
+with tab_flow:
+    st.subheader("Live options trade tape")
+    st.caption("Deribit trade direction is aggressor side. It does not identify whether a trade opened or closed a position.")
+    if recent_trades:
+        tape = pd.DataFrame(recent_trades)
+        if not df_all.empty:
+            meta = df_all[["instrument", "strike", "option_side", "expiry"]].drop_duplicates("instrument")
+            tape = tape.merge(meta, on="instrument", how="left")
+        tape["aggressor"] = tape["direction"].fillna("unknown").str.upper()
+        tape["premium_eth"] = pd.to_numeric(tape["amount"], errors="coerce") * pd.to_numeric(tape["price"], errors="coerce")
+        tape["trade_time_utc"] = pd.to_datetime(tape["trade_timestamp"], unit="ms", utc=True, errors="coerce")
+        cols = ["trade_time_utc", "instrument", "aggressor", "price", "amount", "premium_eth", "usd_size", "iv"]
+        tape = tape[[x for x in cols if x in tape.columns]]
+        st.dataframe(tape, use_container_width=True, hide_index=True,
+                     column_config={
+                         "trade_time_utc": st.column_config.DatetimeColumn("Trade time (UTC)", format="HH:mm:ss"),
+                         "instrument": "Contract", "aggressor": "Aggressor", "price": "Option price",
+                         "amount": "Amount", "premium_eth": st.column_config.NumberColumn("Premium (ETH)", format="%.5f"),
+                         "usd_size": st.column_config.NumberColumn("Est. notional (USD)", format="$%.0f"),
+                         "iv": st.column_config.NumberColumn("Trade IV", format="%.2f"),
+                     })
+    else:
+        st.info("No trade prints have been recorded yet.")
+    if trade_activity:
+        st.subheader("Aggressor activity by contract · last 60 minutes")
+        st.dataframe(pd.DataFrame(trade_activity), use_container_width=True, hide_index=True)
+    st.warning("Do not label buy aggressor as long-call opening or sell aggressor as call writing. Position opening/closing requires additional OI history and careful inference.")
+
+with tab_vol:
+    st.subheader("Implied volatility monitor")
+    if df_all.empty:
+        st.info("Waiting for option IV snapshots.")
+    else:
+        iv_df = df_all.dropna(subset=["mark_iv"]).copy()
+        if iv_df.empty:
+            st.info("Mark IV has not arrived in the current ticker snapshots.")
+        else:
+            calls = iv_df[iv_df["option_type"] == "C"]["mark_iv"].dropna()
+            puts = iv_df[iv_df["option_type"] == "P"]["mark_iv"].dropna()
+            v1, v2, v3 = st.columns(3)
+            v1.metric("Average call mark IV", f"{calls.mean():.2f}" if not calls.empty else "—")
+            v2.metric("Average put mark IV", f"{puts.mean():.2f}" if not puts.empty else "—")
+            v3.metric("Put minus call IV", f"{puts.mean()-calls.mean():+.2f}" if not calls.empty and not puts.empty else "—")
+            st.caption("These are simple averages across currently tracked contracts, not delta-matched skew or an ATM term structure.")
+            iv_view = iv_df[["instrument", "expiry", "strike", "option_side", "mark_iv", "mark_price", "open_interest", "updated_at"]].sort_values(["expiry", "strike"])
+            st.dataframe(iv_view, use_container_width=True, hide_index=True)
+            st.info("IV squeeze detection needs a time-series baseline. The current database stores the latest ticker snapshot, not a historical IV series. We will not call a one-off low IV reading a squeeze.")
+
+with tab_tech:
+    st.subheader("Technical chart + options confluence")
+    st.info("The current repository does not yet collect ETH OHLC candles or persist a technical indicator history. This section is reserved for the synchronized Deribit index/perpetual chart feed and will remain unscored until that data is connected.")
+    t1, t2 = st.columns(2)
+    with t1:
+        st.markdown("**Options evidence available now**")
+        st.write("- Live option ticker snapshots")
+        st.write("- Mark IV, OI, volume and Greeks")
+        st.write("- Recorded option trade prints and aggressor direction")
+    with t2:
+        st.markdown("**Technical evidence still required**")
+        st.write("- ETH index/perpetual OHLC candles")
+        st.write("- Multi-timeframe trend and momentum")
+        st.write("- Support/resistance and liquidity structure")
+    st.warning("No bullish/bearish confluence verdict will be generated until both sides have synchronized, sufficiently fresh evidence.")
+
+with tab_alerts:
+    left, right = st.columns([1.5, 1])
+    with left:
+        st.subheader("Recent event alerts")
+        if alerts:
+            adf = pd.DataFrame(alerts)
+            cols = [x for x in ["created_at", "severity", "event_type", "instrument", "message"] if x in adf.columns]
+            st.dataframe(adf[cols], use_container_width=True, hide_index=True)
+        else:
+            st.info("No alerts yet. Alerts appear when live market events cross configured thresholds.")
+    with right:
+        st.subheader("Collector health")
+        st.write("**Last event:**", status.get("last_event_at") or "Waiting")
+        st.write("**Last error:**", status.get("last_error") or "None")
+        st.write("**Last instrument refresh:**", status.get("last_instrument_refresh") or "Waiting")
+        st.write("**Database:**", DB_PATH)
+        st.write("**Mode:** Public Deribit market data")
+
+with st.expander("Signal definitions and limitations"):
     st.markdown("""
-- **Trade direction** is the aggressor side reported by Deribit. It does not prove whether a trade opened or closed a position.
-- **Call/put accumulation or writing** is an inference from aggressor direction, trade price relative to bid/ask, volume and subsequent open-interest changes.
-- **Open interest** is not itself a buy/sell indicator. Each matched trade has both a buyer and seller.
-- **Dealer gamma** is not directly observable from public exchange data. This starter does not claim to know dealer inventory.
-- Alerts are prompts to investigate, not trade recommendations or guaranteed breakout signals.
+- **Buy/sell aggressor:** Deribit's reported aggressor side on an executed trade. It is not proof of opening or closing.
+- **Open interest:** Outstanding contracts. OI alone cannot distinguish long accumulation from short accumulation.
+- **Positioning classification:** Requires trade aggressor, trade price versus contemporaneous bid/ask, IV response and subsequent OI changes. The current collector does not persist enough OI history to make that classification reliably yet.
+- **IV squeeze:** Requires a historical, comparable IV baseline. A single IV snapshot is insufficient.
+- **Gamma exposure:** Public option Greeks are available, but dealer inventory and dealer GEX are not directly observable.
+- **Technical confluence:** Will remain unscored until synchronized ETH OHLC history is connected.
+- **Alerts:** Event prompts for investigation, not guaranteed signals or trade recommendations.
 """)
-st.caption("ETH only · Deribit · Dashboard alerts only · No order execution")
+
+st.caption("ETH only · Deribit public market data · No order execution · All timestamps UTC unless stated")
