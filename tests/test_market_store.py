@@ -17,6 +17,15 @@ class SpotTradePersistenceTests(unittest.TestCase):
             ])
             self.assertEqual(store.latest_spot_agg_id(), 102)
 
+    def test_controller_snapshot_writes_are_throttled_within_five_minute_bucket(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = MarketStore(os.path.join(folder, "market.sqlite"))
+            now = int(datetime.now(timezone.utc).timestamp() * 1000)
+            bucket = now - now % 300_000
+            self.assertTrue(store.save_controller_snapshot(bucket + 1000, 2000, "NEUTRAL"))
+            self.assertFalse(store.save_controller_snapshot(bucket + 30_000, 2001, "BULLISH"))
+            self.assertTrue(store.save_controller_snapshot(bucket + 61_000, 2002, "BULLISH"))
+
     def test_controller_snapshot_evaluates_four_hour_directional_outcome(self):
         with tempfile.TemporaryDirectory() as folder:
             store = MarketStore(os.path.join(folder, "market.sqlite"))
