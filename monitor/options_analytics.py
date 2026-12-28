@@ -50,3 +50,48 @@ def max_pain_by_expiry(instruments, spot=None):
             "tracked_oi_payout_index": min_payout,
         })
     return output
+
+
+
+def volatility_surface_by_expiry(instruments):
+    """Estimate ATM IV and 25-delta risk reversal from currently tracked options."""
+    grouped = {}
+    for row in instruments or []:
+        expiry = row.get("expiry")
+        side = (row.get("option_type") or "").upper()
+        try:
+            delta = float(row.get("delta"))
+            iv = float(row.get("mark_iv"))
+        except (TypeError, ValueError):
+            continue
+        if not expiry or side not in ("C", "P") or iv <= 0:
+            continue
+        grouped.setdefault(expiry, []).append((side, delta, iv))
+
+    output = []
+    for expiry, rows in sorted(grouped.items()):
+        def nearest(side, target):
+            candidates = [(abs(delta - target), iv) for row_side, delta, iv in rows if row_side == side]
+            if not candidates:
+                return None
+            distance, iv = min(candidates, key=lambda item: item[0])
+            return iv if distance <= 0.15 else None
+
+        atm_call = nearest("C", 0.50)
+        atm_put = nearest("P", -0.50)
+        call_25d = nearest("C", 0.25)
+        put_25d = nearest("P", -0.25)
+        atm_values = [x for x in (atm_call, atm_put) if x is not None]
+        if not atm_values and call_25d is None and put_25d is None:
+            continue
+        output.append({
+            "expiry": expiry,
+            "atm_call_iv": atm_call,
+            "atm_put_iv": atm_put,
+            "atm_iv": sum(atm_values) / len(atm_values) if atm_values else None,
+            "call_25d_iv": call_25d,
+            "put_25d_iv": put_25d,
+            "risk_reversal_25d": call_25d - put_25d if call_25d is not None and put_25d is not None else None,
+            "contracts_used": len(rows),
+        })
+    return output
