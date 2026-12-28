@@ -138,6 +138,7 @@ def build_intelligence(instruments, trades, history, market_context=None):
         market_reports["futures"],
         analyze_volatility(history),
         market_reports["spot_macro"],
+        market_reports["liquidations"],
     ]
 
     review = review_specialists(reports)
