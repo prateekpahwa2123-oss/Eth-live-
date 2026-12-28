@@ -351,20 +351,45 @@ with tab_vol:
             st.info("IV squeeze detection needs a time-series baseline. The current database stores the latest ticker snapshot, not a historical IV series. We will not call a one-off low IV reading a squeeze.")
 
 with tab_tech:
-    st.subheader("Technical chart + options confluence")
-    st.info("The current repository does not yet collect ETH OHLC candles or persist a technical indicator history. This section is reserved for the synchronized Deribit index/perpetual chart feed and will remain unscored until that data is connected.")
-    t1, t2 = st.columns(2)
-    with t1:
-        st.markdown("**Options evidence available now**")
-        st.write("- Live option ticker snapshots")
-        st.write("- Mark IV, OI, volume and Greeks")
-        st.write("- Recorded option trade prints and aggressor direction")
-    with t2:
-        st.markdown("**Technical evidence still required**")
-        st.write("- ETH index/perpetual OHLC candles")
-        st.write("- Multi-timeframe trend and momentum")
-        st.write("- Support/resistance and liquidity structure")
-    st.warning("No bullish/bearish confluence verdict will be generated until both sides have synchronized, sufficiently fresh evidence.")
+    st.subheader("Technical chart + multi-timeframe confluence")
+    from monitor.market_intelligence import technical_snapshot
+    tech = technical_snapshot(market_context)
+    candles = sorted(market_context.get("candles") or [], key=lambda x: x.get("tick_ms") or 0)
+    if candles:
+        chart = pd.DataFrame(candles)
+        chart["time_utc"] = pd.to_datetime(chart["tick_ms"], unit="ms", utc=True, errors="coerce")
+        chart = chart.dropna(subset=["time_utc", "close"]).tail(720).set_index("time_utc")
+        st.line_chart(chart[["close"]], height=280, use_container_width=True)
+        st.caption("ETH-PERPETUAL · Deribit 1-minute candles · latest 12 hours shown when available · UTC")
+    else:
+        st.warning("Waiting for Deribit ETH perpetual OHLC candles.")
+    vwap = tech.get("vwap_24h")
+    latest = tech.get("latest_close")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("LATEST PERP CLOSE", f"{latest:,.2f}" if latest is not None else "—")
+    c2.metric("24H VOLUME-WEIGHTED VWAP", f"{vwap:,.2f}" if vwap is not None else "—")
+    c3.metric("CANDLES RETAINED · 1M", f'{tech.get("candle_count_1m", 0):,}')
+    frames = tech.get("timeframes") or []
+    if frames:
+        st.markdown("**Multi-timeframe trend and momentum**")
+        frame_df = pd.DataFrame(frames)
+        st.dataframe(frame_df, use_container_width=True, hide_index=True,
+                     column_config={
+                         "timeframe": "Timeframe", "status": "Data status",
+                         "candles": "Candles", "ema20": st.column_config.NumberColumn("EMA 20", format="%.2f"),
+                         "ema50": st.column_config.NumberColumn("EMA 50", format="%.2f"),
+                         "rsi14": st.column_config.NumberColumn("RSI 14", format="%.1f"),
+                         "bias": "Trend read", "score": st.column_config.NumberColumn("Rule score", format="%.2f"),
+                     })
+    technical_report = next((x for x in intelligence["reports"] if x.get("agent") == "Technical analysis"), None)
+    if technical_report:
+        st.markdown("**Technical specialist assessment**")
+        st.write(technical_report["bias"] + " · " + technical_report["status"])
+        for item in technical_report["evidence"]:
+            st.write("• " + item)
+        for item in technical_report["limitations"]:
+            st.caption("Limit: " + item)
+    st.warning("This is a descriptive indicator stack, not a validated price forecast. Support/resistance, exchange-wide volume, liquidation clusters and calibrated breakout probabilities are still outstanding.")
 
 with tab_alerts:
     left, right = st.columns([1.5, 1])
