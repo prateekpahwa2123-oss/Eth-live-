@@ -32,6 +32,43 @@ st.markdown(
     """
     <style>
     :root { color-scheme: dark; }
+    /* High-contrast typography: keep all dashboard copy readable on the dark canvas. */
+    .stApp, .stApp [data-testid="stAppViewContainer"] {
+        color: #e8eef7 !important;
+    }
+    .stApp p, .stApp li, .stApp span, .stApp label,
+    .stApp [data-testid="stMarkdownContainer"],
+    .stApp [data-testid="stMarkdownContainer"] p,
+    .stApp [data-testid="stMarkdownContainer"] li,
+    .stApp [data-testid="stWidgetLabel"],
+    .stApp [data-testid="stCaptionContainer"] {
+        color: #e3ebf5 !important;
+    }
+    .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+    .stApp [data-testid="stSubheader"] {
+        color: #f4f7fc !important;
+    }
+    .stApp [data-testid="stCaptionContainer"],
+    .stApp .stCaption, .stApp small,
+    .stApp .subtle {
+        color: #b8c7d9 !important;
+    }
+    .stApp a, .stApp a:visited { color: #73d5ff !important; }
+    .stApp [data-testid="stTabs"] button,
+    .stApp [data-testid="stExpander"] summary,
+    .stApp [data-testid="stSelectbox"] label,
+    .stApp [data-testid="stCheckbox"] label {
+        color: #e8eef7 !important;
+    }
+    .stApp input, .stApp textarea,
+    .stApp [data-baseweb="select"] > div {
+        color: #f4f7fc !important;
+        background-color: #142235 !important;
+    }
+    .stApp [data-testid="stDataFrame"],
+    .stApp [data-testid="stTable"] {
+        color: #e8eef7 !important;
+    }
     .stApp { background: radial-gradient(ellipse at 12% 0%, #14263a 0%, #0a1220 42%, #080d17 100%); }
     .block-container { max-width: 1600px; padding-top: 1.15rem; padding-bottom: 2.5rem; }
     [data-testid="stMetric"] {
