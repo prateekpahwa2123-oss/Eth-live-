@@ -49,6 +49,15 @@ class MarketStore:
               return_4h REAL, hit_4h INTEGER, evaluated_4h_ms INTEGER,
               return_12h REAL, hit_12h INTEGER, evaluated_12h_ms INTEGER,
               return_24h REAL, hit_24h INTEGER, evaluated_24h_ms INTEGER);
+            CREATE TABLE IF NOT EXISTS intelligence_signal_state (
+              signal_type TEXT PRIMARY KEY, signature TEXT NOT NULL,
+              state TEXT NOT NULL, updated_at_ms INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS intelligence_signal_history (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, signal_type TEXT NOT NULL,
+              state TEXT NOT NULL, severity TEXT NOT NULL,
+              message TEXT NOT NULL, created_at_ms INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS idx_intelligence_signal_history
+              ON intelligence_signal_history(created_at_ms DESC);
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(orderbook_snapshots)").fetchall()}
             if "levels_json" not in columns:
@@ -58,6 +67,69 @@ class MarketStore:
         db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
         return db
+
+
+    def record_intelligence_signals(self, leading_signal, profit_booking, now_ms=None):
+        """Persist signal state transitions; identical refreshes do not create duplicates."""
+        now = int(now_ms or datetime.now(timezone.utc).timestamp() * 1000)
+        leading = leading_signal or {}
+        profit = profit_booking or {}
+        candidates = [
+            {
+                "signal_type": "EARLY_BREAKOUT",
+                "signature": "|".join(str(leading.get(key) or "") for key in
+                                       ("stage", "bias", "early_warning")),
+                "state": str(leading.get("stage") or "UNAVAILABLE"),
+                "severity": ("WARNING" if leading.get("stage") in
+                             ("FAILED_BREAKOUT", "BREAKOUT_ATTEMPT") else
+                             "INFO" if leading.get("stage") in
+                             ("BUILDING", "WATCH", "CONFIRMED_OR_EXTENDED") else "NEUTRAL"),
+                "message": (f'{leading.get("stage", "UNAVAILABLE")} · '
+                            f'{leading.get("bias", "NEUTRAL")} · '
+                            f'{leading.get("invalidation", "No invalidation level available.")}'),
+            },
+            {
+                "signal_type": "PROFIT_PROTECTION",
+                "signature": "|".join(str(profit.get(key) or "") for key in
+                                       ("status", "move_direction", "book_percent", "weakness_score")),
+                "state": str(profit.get("status") or "UNAVAILABLE"),
+                "severity": ("WARNING" if int(profit.get("book_percent") or 0) >= 30 else
+                             "INFO" if int(profit.get("book_percent") or 0) > 0 else "NEUTRAL"),
+                "message": (f'{profit.get("status", "UNAVAILABLE")} · '
+                            f'{profit.get("move_direction", "UNKNOWN")} · '
+                            f'Suggested trim {int(profit.get("book_percent") or 0)}% · '
+                            f'{profit.get("note", "")}'),
+            },
+        ]
+        inserted = 0
+        with self.connect() as db:
+            for item in candidates:
+                previous = db.execute(
+                    "SELECT signature FROM intelligence_signal_state WHERE signal_type=?",
+                    (item["signal_type"],),
+                ).fetchone()
+                if previous and previous["signature"] == item["signature"]:
+                    continue
+                db.execute("""INSERT INTO intelligence_signal_history
+                    (signal_type,state,severity,message,created_at_ms)
+                    VALUES(?,?,?,?,?)""",
+                    (item["signal_type"], item["state"], item["severity"],
+                     item["message"], now))
+                db.execute("""INSERT INTO intelligence_signal_state
+                    (signal_type,signature,state,updated_at_ms) VALUES(?,?,?,?)
+                    ON CONFLICT(signal_type) DO UPDATE SET
+                    signature=excluded.signature,state=excluded.state,
+                    updated_at_ms=excluded.updated_at_ms""",
+                    (item["signal_type"], item["signature"], item["state"], now))
+                inserted += 1
+        return inserted
+
+    def get_intelligence_signal_history(self, limit=30):
+        with self.connect() as db:
+            rows = db.execute("""SELECT signal_type,state,severity,message,created_at_ms
+                FROM intelligence_signal_history ORDER BY created_at_ms DESC,id DESC LIMIT ?""",
+                (int(limit),)).fetchall()
+        return [dict(row) for row in rows]
 
     def save_ticker(self, instrument, data):
         now = int(datetime.now(timezone.utc).timestamp() * 1000)
