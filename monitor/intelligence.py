@@ -135,7 +135,10 @@ def analyze_volatility(history):
 
 
 def build_intelligence(instruments, trades, history, market_context=None):
-    market_reports = build_market_reports(market_context or {})
+    market_context = market_context or {}
+    market_reports = build_market_reports(market_context)
+    leading_signal = evaluate_leading_setup(market_context)
+    profit_booking = evaluate_profit_booking(market_context)
     reports = [
         analyze_options_positioning(instruments, trades, history),
         analyze_trade_flow(trades),
@@ -183,6 +186,8 @@ def build_intelligence(instruments, trades, history, market_context=None):
         "reports": reports,
         "missing_critical_feeds": missing_critical,
         "debate": review,
+        "leading_signal": leading_signal,
+        "profit_booking": profit_booking,
         "limitations": ["No probability is presented until historical outcomes are backtested.",
                         "No institutional or dealer position is directly observable from these public feeds."],
     }
