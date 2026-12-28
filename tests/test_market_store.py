@@ -115,5 +115,24 @@ class SpotTradePersistenceTests(unittest.TestCase):
             self.assertEqual(context["spot_flow"]["trade_count"], 1)
 
 
+    def test_controller_snapshot_does_not_use_a_late_candle_for_horizon(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = MarketStore(os.path.join(folder, "market.sqlite"))
+            now = int(datetime.now(timezone.utc).timestamp() * 1000)
+            observed = now - 4 * 60 * 60 * 1000 - 10 * 60_000
+            target = observed + 4 * 60 * 60 * 1000
+            self.assertTrue(store.save_controller_snapshot(observed, 2000, "BULLISH"))
+            # Feed has advanced past the 4h horizon, but its first available
+            # candle is five minutes late and must not be treated as a 4h result.
+            store.save_candles("ETH-PERPETUAL", "1", {
+                "ticks": [target + 5 * 60_000, target + 6 * 60_000],
+                "open": [2100, 2110], "high": [2110, 2120],
+                "low": [2090, 2100], "close": [2105, 2115],
+                "volume": [50, 60],
+            })
+            self.assertEqual(store.evaluate_controller_snapshots(now), 0)
+            self.assertEqual(store.forecast_validation()["4h"]["evaluated"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

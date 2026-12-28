@@ -133,12 +133,16 @@ class MarketStore:
                     if row[f"return_{label}"] is not None:
                         continue
                     target = int(row["observed_at_ms"]) + hours * 60 * 60 * 1000
-                    if int(latest) < target + 60_000:
+                    # Evaluate only after the horizon has elapsed and the feed has
+                    # progressed beyond it. Never substitute a much later candle
+                    # for the intended 4h/12h/24h checkpoint.
+                    if now < target + 60_000 or int(latest) < target + 60_000:
                         continue
                     future = db.execute("""SELECT close FROM eth_candles
                       WHERE instrument='ETH-PERPETUAL' AND resolution='1'
-                      AND tick_ms>=? AND close IS NOT NULL
-                      ORDER BY tick_ms LIMIT 1""", (target,)).fetchone()
+                      AND tick_ms>=? AND tick_ms<=? AND tick_ms + 60_000<=?
+                      AND close IS NOT NULL ORDER BY tick_ms LIMIT 1""",
+                      (target, target + 120_000, now)).fetchone()
                     if not future or not future["close"]:
                         continue
                     change = (float(future["close"]) / float(row["spot_price"]) - 1) * 100
