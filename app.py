@@ -156,6 +156,16 @@ if not df_all.empty:
     df_all["volume"] = pd.to_numeric(df_all["volume"], errors="coerce")
     if not history_metrics.empty:
         df_all = df_all.merge(history_metrics, on="instrument", how="left")
+    activity_df = pd.DataFrame(trade_activity)
+    if not activity_df.empty:
+        flow_cols = ["instrument", "buy_count", "sell_count", "buy_premium_eth", "sell_premium_eth"]
+        df_all = df_all.merge(activity_df[[x for x in flow_cols if x in activity_df.columns]],
+                              on="instrument", how="left")
+        for column in ("buy_count", "sell_count", "buy_premium_eth", "sell_premium_eth"):
+            if column in df_all.columns:
+                df_all[column] = pd.to_numeric(df_all[column], errors="coerce").fillna(0)
+        if "buy_premium_eth" in df_all.columns and "sell_premium_eth" in df_all.columns:
+            df_all["net_aggressor_premium_eth"] = df_all["buy_premium_eth"] - df_all["sell_premium_eth"]
 
 # Header
 hleft, hright = st.columns([3, 1])
@@ -337,7 +347,7 @@ with tab_options:
         with filter_col:
             bucket = st.selectbox("Expiry bucket", ["All tracked", "Nearest 1 day", "Nearest 2 days", "Near 7 days", "Weekly", "Monthly"], index=0)
         with sort_col:
-            sort_by = st.selectbox("Rank strikes by", ["Strike", "Open interest", "OI increase", "OI decrease", "Volume", "Mark IV"], index=0)
+            sort_by = st.selectbox("Rank strikes by", ["Strike", "Open interest", "OI increase", "OI decrease", "Net buy premium", "Net sell premium", "Volume", "Mark IV"], index=0)
         view = df_all.copy()
         show_all_strikes = st.checkbox("Show all monitored strikes", value=False, help="By default, show strikes within ±10% of the latest ETH index price. All subscribed strikes remain stored.")
         if bucket == "Nearest 1 day":
@@ -365,13 +375,15 @@ with tab_options:
             sort_key = {
                 "Strike": "strike", "Open interest": "open_interest",
                 "OI increase": "oi_change", "OI decrease": "oi_change",
+                "Net buy premium": "net_aggressor_premium_eth",
+                "Net sell premium": "net_aggressor_premium_eth",
                 "Volume": "volume", "Mark IV": "mark_iv",
             }[sort_by]
             if sort_key not in view.columns:
                 view[sort_key] = pd.NA
             view = view.sort_values(
                 sort_key,
-                ascending=(sort_by in ("Strike", "OI decrease")),
+                ascending=(sort_by in ("Strike", "OI decrease", "Net sell premium")),
                 na_position="last",
             )
             st.markdown("**Strike distribution · current tracked snapshot**")
@@ -379,8 +391,9 @@ with tab_options:
             if not pivot.empty:
                 st.bar_chart(pivot, height=230, use_container_width=True)
             cols = ["instrument", "expiry", "days_to_expiry", "option_side", "strike", "mark_price", "mark_iv",
-                    "open_interest", "oi_change", "oi_change_pct", "iv_change", "history_samples", "volume",
-                    "best_bid_price", "best_ask_price", "delta", "gamma", "updated_at"]
+                    "open_interest", "oi_change", "oi_change_pct", "iv_change", "history_samples",
+                    "buy_count", "sell_count", "buy_premium_eth", "sell_premium_eth", "net_aggressor_premium_eth",
+                    "volume", "best_bid_price", "best_ask_price", "delta", "gamma", "updated_at"]
             out = view[[x for x in cols if x in view.columns]].copy()
             st.dataframe(
                 out, use_container_width=True, hide_index=True,
@@ -390,12 +403,18 @@ with tab_options:
                     "mark_price": st.column_config.NumberColumn("Mark", format="%.6f"),
                     "mark_iv": st.column_config.NumberColumn("IV", format="%.2f"),
                     "open_interest": st.column_config.NumberColumn("OI", format="%.2f"),
+                    "oi_change": st.column_config.NumberColumn("OI change", format="%+.2f"),
+                    "oi_change_pct": st.column_config.NumberColumn("OI change %", format="%+.2f%%"),
+                    "iv_change": st.column_config.NumberColumn("IV change", format="%+.2f"),
+                    "buy_premium_eth": st.column_config.NumberColumn("Buy aggressor premium (ETH)", format="%.4f"),
+                    "sell_premium_eth": st.column_config.NumberColumn("Sell aggressor premium (ETH)", format="%.4f"),
+                    "net_aggressor_premium_eth": st.column_config.NumberColumn("Net aggressor premium (ETH)", format="%+.4f"),
                     "volume": st.column_config.NumberColumn("Volume", format="%.2f"),
                     "best_bid_price": "Bid", "best_ask_price": "Ask", "delta": "Delta", "gamma": "Gamma",
                     "updated_at": "Updated (UTC)",
                 }
             )
-            st.caption("OI change compares the first and latest retained snapshots for each contract (up to 24h). Positive/negative OI change means contracts were added/removed from open interest; it does not identify buyer versus writer or opening intent. The collector subscribes to the nearest configured expiries plus the nearest monthly expiry.")
+            st.caption("OI change compares retained snapshots (up to 24h). Buy/sell premium is executed option premium by aggressor side over the last 60 minutes; positive/negative OI change does not identify buyer versus writer. These combined fields are flow clues, not proof of opening or closing intent.")
 
 with tab_flow:
     st.subheader("Live options trade tape")
