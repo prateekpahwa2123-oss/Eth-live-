@@ -1,6 +1,6 @@
 import unittest
 
-from monitor.intelligence import build_intelligence, analyze_trade_flow, analyze_options_positioning
+from monitor.intelligence import build_intelligence, analyze_trade_flow, analyze_options_positioning, analyze_volatility
 from monitor.market_intelligence import analyze_spot_macro
 from datetime import datetime, timezone
 
@@ -110,6 +110,15 @@ class IntelligenceTests(unittest.TestCase):
         report = analyze_options_positioning(instruments, [], history)
         self.assertEqual(report["status"], "PARTIAL")
         self.assertTrue(any("Aggregate call OI change proxy: +50.00%" in x for x in report["evidence"]))
+
+    def test_stale_iv_snapshots_do_not_create_volatility_signal(self):
+        stale = now_ms() - 10 * 60 * 1000
+        history = [
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": stale - 60_000, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": stale, "mark_iv": 58},
+        ]
+        report = analyze_volatility(history)
+        self.assertEqual(report["status"], "INSUFFICIENT_DATA")
 
     def test_stale_option_prints_do_not_create_trade_flow_signal(self):
         stale = now_ms() - 2 * 60 * 60 * 1000
