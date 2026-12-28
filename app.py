@@ -9,7 +9,7 @@ from monitor.config import DB_PATH, ALERTS_LIMIT
 from monitor.worker import start_worker
 from monitor.intelligence import build_intelligence
 from monitor.market_store import MarketStore
-from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry
+from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike
 
 
 st.set_page_config(
@@ -314,6 +314,22 @@ with tab_options:
             st.caption("Max pain minimizes modeled intrinsic payout using only currently tracked contracts and OI weights. It is not dealer positioning, a settlement forecast, or a full-exchange calculation.")
         else:
             st.info("Insufficient positive call/put OI to calculate max pain.")
+        gamma_rows = gamma_concentration_by_strike(instruments, spot)
+        if gamma_rows:
+            st.markdown("**Unsigned gamma concentration · Gamma × OI**")
+            gamma_df = pd.DataFrame(gamma_rows)
+            st.dataframe(
+                gamma_df, use_container_width=True, hide_index=True,
+                column_config={
+                    "expiry": "Expiry",
+                    "strike": st.column_config.NumberColumn("Strike", format="$%.0f"),
+                    "call_gamma_oi": st.column_config.NumberColumn("Call γ × OI", format="%.4f"),
+                    "put_gamma_oi": st.column_config.NumberColumn("Put γ × OI", format="%.4f"),
+                    "total_gamma_oi": st.column_config.NumberColumn("Total γ × OI", format="%.4f"),
+                    "distance_pct": st.column_config.NumberColumn("Distance from spot", format="%+.2f%%"),
+                },
+            )
+            st.caption("This ranks unsigned gamma concentration from exchange Greeks and OI. Dealer long/short gamma and net GEX cannot be identified from public OI alone.")
     if df_all.empty:
         st.info("Waiting for the first Deribit ticker snapshots.")
     else:
