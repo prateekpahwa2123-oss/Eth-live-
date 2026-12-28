@@ -46,7 +46,7 @@ def _rsi(values, period=14):
 
 
 def _aggregate_candles(candles, minutes):
-    """Aggregate chronological one-minute candles into fixed UTC intervals."""
+    """Aggregate only complete, consecutive UTC buckets of 1m candles."""
     buckets = {}
     width = minutes * 60_000
     for candle in candles:
@@ -54,19 +54,40 @@ def _aggregate_candles(candles, minutes):
         if tick <= 0:
             continue
         bucket = tick - tick % width
-        row = buckets.setdefault(bucket, {
-            "tick_ms": bucket, "open": candle.get("open"),
-            "high": candle.get("high"), "low": candle.get("low"),
-            "close": candle.get("close"), "volume": 0.0,
+        buckets.setdefault(bucket, []).append(candle)
+
+    aggregated = []
+    for bucket in sorted(buckets):
+        rows = sorted(buckets[bucket], key=lambda row: int(row.get("tick_ms") or 0))
+        expected = [bucket + offset * 60_000 for offset in range(minutes)]
+        actual = [int(row.get("tick_ms") or 0) for row in rows]
+        if actual != expected:
+            continue
+        highs = [float(row["high"]) for row in rows if row.get("high") is not None]
+        lows = [float(row["low"]) for row in rows if row.get("low") is not None]
+        closes = [row.get("close") for row in rows if row.get("close") is not None]
+        if len(closes) != minutes:
+            continue
+        aggregated.append({
+            "tick_ms": bucket,
+            "open": rows[0].get("open"),
+            "high": max(highs) if highs else None,
+            "low": min(lows) if lows else None,
+            "close": closes[-1],
+            "volume": sum(float(row.get("volume") or 0) for row in rows),
         })
-        if candle.get("high") is not None:
-            row["high"] = max(float(row["high"]), float(candle["high"]))
-        if candle.get("low") is not None:
-            row["low"] = min(float(row["low"]), float(candle["low"]))
-        if candle.get("close") is not None:
-            row["close"] = candle["close"]
-        row["volume"] += float(candle.get("volume") or 0)
-    return [buckets[key] for key in sorted(buckets)]
+    return aggregated
+
+
+def _has_contiguous_bars(candles, minutes, required=60):
+    """Require the indicator window to represent consecutive completed bars."""
+    window = candles[-required:]
+    if len(window) < required:
+        return False
+    stamps = [int(row.get("tick_ms") or 0) for row in window]
+    step = minutes * 60_000
+    return all(stamps[index] - stamps[index - 1] == step
+               for index in range(1, len(stamps)))
 
 
 def _cluster_pivot_levels(levels, tolerance=0.0015):
@@ -151,8 +172,9 @@ def technical_snapshot(context):
             x for x in _aggregate_candles(candles, minutes)
             if int(x.get("tick_ms") or 0) + minutes * 60_000 <= now_ms
         ]
+        frame = frame[-60:]
         closes = [float(x["close"]) for x in frame if x.get("close") is not None]
-        if len(closes) < 60:
+        if len(closes) < 60 or not _has_contiguous_bars(frame, minutes, 60):
             result["timeframes"].append({
                 "timeframe": label, "status": "INSUFFICIENT_DATA",
                 "candles": len(closes), "ema20": None, "ema50": None, "rsi14": None,
