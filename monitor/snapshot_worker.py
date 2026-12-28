@@ -24,7 +24,8 @@ class ControllerSnapshotWorker:
                 ticker = context.get("ticker") or {}
                 observed = int(ticker.get("observed_at_ms") or 0)
                 age = now_ms - observed
-                if 0 <= age <= 90_000 and ticker.get("index_price"):
+                reference_price = ticker.get("last_price") or ticker.get("mark_price") or ticker.get("index_price")
+                if 0 <= age <= 90_000 and reference_price:
                     intelligence = build_intelligence(
                         self.options_store.get_instruments(),
                         self.options_store.get_recent_trades(100),
@@ -32,7 +33,7 @@ class ControllerSnapshotWorker:
                         context,
                     )
                     self.market_store.save_controller_snapshot(
-                        now_ms, ticker.get("index_price"), intelligence["verdict"],
+                        now_ms, reference_price, intelligence["verdict"],
                         intelligence.get("directional_score"), intelligence.get("confidence"),
                         intelligence.get("independent_domains", 0),
                         intelligence.get("missing_critical_feeds", []),
