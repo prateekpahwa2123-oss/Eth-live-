@@ -224,11 +224,12 @@ with tab_intel:
             st.dataframe(pd.DataFrame(feed_rows), use_container_width=True, hide_index=True)
     ticker = market_context.get("ticker") or {}
     book = market_context.get("orderbook") or {}
-    m1, m2, m3, m4 = st.columns(4)
+    m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("PERP MARK", f"{float(ticker['mark_price']):,.2f}" if ticker.get("mark_price") else "—")
     m2.metric("PERP FUNDING · 8H", f"{float(ticker['funding_8h']):+.4%}" if ticker.get("funding_8h") is not None else "—")
     m3.metric("BOOK IMBALANCE", f"{float(book['imbalance']):+.1%}" if book.get("imbalance") is not None else "—")
-    m4.metric("1M CANDLES", f"{len(market_context.get('candles') or []):,}")
+    m4.metric("ETH 1M CANDLES", f"{len(market_context.get('candles') or []):,}")
+    m5.metric("BTC 1M CANDLES", f"{len(market_context.get('btc_candles') or []):,}")
 
 with tab_overview:
     st.subheader("Market snapshot")
