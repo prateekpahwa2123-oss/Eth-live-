@@ -122,3 +122,106 @@ def gamma_concentration_by_strike(instruments, spot=None, limit=15):
         item["distance_pct"] = ((item["strike"] / float(spot)) - 1) * 100 if spot else None
         output.append(item)
     return sorted(output, key=lambda item: item["total_gamma_oi"], reverse=True)[:limit]
+
+
+def rank_strike_flow(instruments, activity, history, spot=None, limit=30):
+    """Rank per-contract aggressor activity alongside retained OI/IV changes.
+
+    The label describes observable tape/OI combinations only. It never claims
+    that a buyer or writer opened a position, because every trade has both sides.
+    """
+    meta = {row.get("instrument"): row for row in (instruments or []) if row.get("instrument")}
+    history_by_contract = {}
+    for row in history or []:
+        name = row.get("instrument")
+        if name:
+            history_by_contract.setdefault(name, []).append(row)
+
+    ranked = []
+    for item in activity or []:
+        name = item.get("instrument")
+        instrument = meta.get(name, {})
+        side = (instrument.get("option_type") or "").upper()
+        try:
+            strike = float(instrument.get("strike"))
+            buy = float(item.get("buy_usd") or 0)
+            sell = float(item.get("sell_usd") or 0)
+        except (TypeError, ValueError):
+            continue
+        if side not in ("C", "P") or strike <= 0:
+            continue
+
+        total = buy + sell
+        imbalance = (buy - sell) / total if total > 0 else 0.0
+        samples = sorted(
+            history_by_contract.get(name, []),
+            key=lambda row: float(row.get("observed_at_ms") or 0),
+        )
+        oi_change_pct = None
+        iv_change = None
+        if len(samples) >= 2:
+            first, last = samples[0], samples[-1]
+            try:
+                start_oi = float(first.get("open_interest") or 0)
+                end_oi = float(last.get("open_interest") or 0)
+                if start_oi > 0:
+                    oi_change_pct = (end_oi / start_oi - 1) * 100
+            except (TypeError, ValueError):
+                pass
+            try:
+                start_iv, end_iv = float(first.get("mark_iv")), float(last.get("mark_iv"))
+                iv_change = end_iv - start_iv
+            except (TypeError, ValueError):
+                pass
+
+        if oi_change_pct is None:
+            signal = "FLOW ONLY · OI HISTORY INSUFFICIENT"
+        elif oi_change_pct >= 1:
+            if imbalance >= 0.15:
+                signal = "OI BUILD · BUY AGGRESSOR DOMINANT"
+            elif imbalance <= -0.15:
+                signal = "OI BUILD · SELL AGGRESSOR DOMINANT"
+            else:
+                signal = "OI BUILD · AGGRESSOR MIXED"
+        elif oi_change_pct <= -1:
+            if imbalance >= 0.15:
+                signal = "OI REDUCTION · BUY AGGRESSOR DOMINANT"
+            elif imbalance <= -0.15:
+                signal = "OI REDUCTION · SELL AGGRESSOR DOMINANT"
+            else:
+                signal = "OI REDUCTION · AGGRESSOR MIXED"
+        else:
+            signal = "NO MATERIAL OI CHANGE"
+
+        quality = "LOW"
+        if total >= 25000 and oi_change_pct is not None:
+            quality = "MODERATE"
+        if total >= 100000 and oi_change_pct is not None and abs(oi_change_pct) >= 1:
+            quality = "STRONG OBSERVATIONAL EVIDENCE"
+
+        distance = ((strike / float(spot)) - 1) * 100 if spot else None
+        # Rank observed activity, not inferred institutional intent.
+        rank_score = abs(imbalance) * min(total / 25000, 4) + min(abs(oi_change_pct or 0) / 10, 2)
+        ranked.append({
+            "instrument": name,
+            "expiry": instrument.get("expiry"),
+            "option_type": side,
+            "strike": strike,
+            "distance_pct": distance,
+            "buy_aggressor_usd": buy,
+            "sell_aggressor_usd": sell,
+            "net_aggressor_usd": buy - sell,
+            "activity_notional_usd": total,
+            "buy_aggressor_share_pct": buy / total * 100 if total else None,
+            "oi_change_pct": oi_change_pct,
+            "iv_change": iv_change,
+            "signal": signal,
+            "evidence_quality": quality,
+            "rank_score": round(rank_score, 4),
+            "history_samples": len(samples),
+        })
+    return sorted(
+        ranked,
+        key=lambda row: (row["rank_score"], row["activity_notional_usd"]),
+        reverse=True,
+    )[:max(0, int(limit))]
