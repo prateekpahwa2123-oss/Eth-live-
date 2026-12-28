@@ -1,6 +1,6 @@
 import unittest
 
-from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike
+from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry, gamma_concentration_by_strike, rank_strike_flow
 
 
 class OptionsAnalyticsTests(unittest.TestCase):
@@ -49,6 +49,41 @@ class OptionsAnalyticsTests(unittest.TestCase):
         self.assertEqual(max_pain_by_expiry([
             {"expiry": "30DEC26", "strike": 100, "option_type": "C", "open_interest": 5}
         ]), [])
+
+
+    def test_strike_flow_combines_aggressor_oi_and_iv_without_claiming_opening_side(self):
+        instruments = [{
+            "instrument": "ETH-30DEC26-2000-C", "expiry": "30DEC26",
+            "strike": 2000, "option_type": "C",
+        }]
+        activity = [{
+            "instrument": "ETH-30DEC26-2000-C",
+            "buy_usd": 80000, "sell_usd": 20000,
+        }]
+        history = [
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 1,
+             "open_interest": 100, "mark_iv": 50},
+            {"instrument": "ETH-30DEC26-2000-C", "observed_at_ms": 2,
+             "open_interest": 110, "mark_iv": 53},
+        ]
+        rows = rank_strike_flow(instruments, activity, history, spot=1980)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["signal"], "OI BUILD · BUY AGGRESSOR DOMINANT")
+        self.assertEqual(rows[0]["buy_aggressor_share_pct"], 80)
+        self.assertAlmostEqual(rows[0]["oi_change_pct"], 10)
+        self.assertEqual(rows[0]["iv_change"], 3)
+        self.assertNotIn("buyer", rows[0]["signal"].lower())
+        self.assertEqual(rows[0]["evidence_quality"], "MODERATE")
+
+    def test_strike_flow_marks_missing_oi_history_as_flow_only(self):
+        rows = rank_strike_flow(
+            [{"instrument": "ETH-30DEC26-2000-P", "expiry": "30DEC26",
+              "strike": 2000, "option_type": "P"}],
+            [{"instrument": "ETH-30DEC26-2000-P", "buy_usd": 1000, "sell_usd": 0}],
+            [], spot=2000,
+        )
+        self.assertEqual(rows[0]["signal"], "FLOW ONLY · OI HISTORY INSUFFICIENT")
+        self.assertEqual(rows[0]["evidence_quality"], "LOW")
 
 
 if __name__ == "__main__":
