@@ -10,6 +10,23 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 - Shows a simple dashboard with connection health, option-chain snapshots and event alerts.
 - Generates alerts for large aggressor-side trade prints, meaningful open-interest changes and implied-volatility moves.
 
+## Intelligence layer currently on the upgrade branch
+
+- Historical option OI/IV snapshots are retained in SQLite; current options analysis remains probabilistic and does not infer buyer/writer identity from OI alone.
+- Public Deribit polling collects ETH perpetual ticker/funding/basis, top-of-book depth snapshots and one-minute perpetual candles.
+- Public Binance ETHUSDT aggregated spot trades are sampled for rolling aggressor-side spot CVD.
+- Deterministic specialists cover options positioning, option trade flow, technical indicators, order-book depth, futures/leverage, volatility, spot tape and independent risk review.
+- The controller only considers independent market domains for directional fusion; options-derived modules are not counted as independent confirmation.
+- Conflicting independent specialist scores are surfaced as unresolved challenges rather than averaged into a false consensus.
+- The dashboard defaults to strikes within ±10% of the ETH index and keeps other subscribed strikes available in a collapsed section.
+
+## Data coverage still incomplete
+
+- Binance spot aggressor flow is one venue's tape, not total spot demand or exchange netflows.
+- ETF flow, wallet/exchange netflows, BTC correlation and macro-event feeds are not integrated.
+- Liquidation maps, historical block-trade classification, full multi-timeframe technical structure and calibrated 4H/12H/24H forecast outcomes are not available.
+- The cross-examination layer is deterministic and transparent; it is not eight independent language-model agents debating each other.
+- A missing or stale critical feed intentionally prevents a directional controller verdict.
 ## Important interpretation limits
 
 This is a market-monitoring aid, not a trading system.

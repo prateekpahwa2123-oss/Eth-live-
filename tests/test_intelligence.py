@@ -1,0 +1,50 @@
+import unittest
+
+from monitor.intelligence import build_intelligence, analyze_trade_flow
+
+
+class IntelligenceTests(unittest.TestCase):
+    def test_missing_independent_feeds_prevent_verdict(self):
+        result = build_intelligence([], [], [])
+        self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
+        self.assertEqual(result["confidence"], "LOW")
+        self.assertIn("Technical analysis", result["missing_critical_feeds"])
+
+    def test_trade_flow_reports_aggressor_share_without_claiming_position_opening(self):
+        result = analyze_trade_flow([
+            {"direction": "buy", "usd_size": 3000},
+            {"direction": "sell", "usd_size": 1000},
+        ])
+        self.assertEqual(result["bias"], "BUY AGGRESSOR")
+        self.assertTrue(any("not proof" in x.lower() for x in result["limitations"]))
+
+
+    def test_spot_tape_alone_does_not_replace_macro_confirmation(self):
+        from datetime import datetime, timezone
+        now = int(datetime.now(timezone.utc).timestamp() * 1000)
+        candles = [{"tick_ms": now - (80-i)*60000, "close": 2000+i} for i in range(80)]
+        context = {
+            "candles": candles,
+            "orderbook": {"observed_at_ms": now, "bid_depth_usd": 200000,
+                          "ask_depth_usd": 100000, "imbalance": 0.33, "spread_bps": 2},
+            "ticker": {"observed_at_ms": now, "mark_price": 2001, "index_price": 2000,
+                       "funding_8h": 0.0001, "open_interest": 100},
+            "snapshots": [{"open_interest": 100}, {"open_interest": 101}],
+            "spot_flow": {"last_trade_ms": now, "buy_usd": 70000,
+                          "sell_usd": 30000, "trade_count": 100},
+        }
+        result = build_intelligence([], [], [], context)
+        self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
+        self.assertIn("ETF / exchange-flow / BTC / macro confirmation", result["missing_critical_feeds"])
+
+    def test_options_only_does_not_create_directional_controller_verdict(self):
+        result = build_intelligence(
+            [{"instrument": "ETH-01JAN27-3000-C", "option_type": "C"}],
+            [{"instrument": "ETH-01JAN27-3000-C", "direction": "buy", "usd_size": 1000}],
+            [],
+        )
+        self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,6 +7,8 @@ from streamlit_autorefresh import st_autorefresh
 from monitor.store import Store
 from monitor.config import DB_PATH, ALERTS_LIMIT
 from monitor.worker import start_worker
+from monitor.intelligence import build_intelligence
+from monitor.market_store import MarketStore
 
 
 st.set_page_config(
@@ -77,6 +79,9 @@ alerts = store.get_alerts(ALERTS_LIMIT)
 instruments = store.get_instruments()
 recent_trades = store.get_recent_trades(100)
 trade_activity = store.get_trade_activity(60)
+option_history = store.get_instrument_history(24)
+market_context = MarketStore(DB_PATH).context(48)
+intelligence = build_intelligence(instruments, recent_trades, option_history, market_context)
 
 now_utc = datetime.now(timezone.utc)
 
@@ -160,9 +165,41 @@ st.markdown(
 )
 st.markdown("</div>", unsafe_allow_html=True)
 
-tab_overview, tab_options, tab_flow, tab_vol, tab_tech, tab_alerts = st.tabs(
-    ["⌂  Overview", "◈  Options chain", "⇄  Trade flow", "◌  IV & volatility", "⌁  Technical confluence", "⚑  Alerts & health"]
+tab_intel, tab_overview, tab_options, tab_flow, tab_vol, tab_tech, tab_alerts = st.tabs(
+    ["✦  Intelligence", "⌂  Overview", "◈  Options chain", "⇄  Trade flow", "◌  IV & volatility", "⌁  Technical confluence", "⚑  Alerts & health"]
 )
+
+
+with tab_intel:
+    st.subheader("ETH Smart Money Intelligence")
+    st.caption("Evidence-based specialist modules. Missing feeds are shown as unavailable, never guessed.")
+    st.metric("Controller verdict", intelligence["verdict"], intelligence["confidence"] + " confidence")
+    st.write(intelligence["reason"])
+    if intelligence["missing_critical_feeds"]:
+        st.warning("Critical independent feeds missing: " + ", ".join(intelligence["missing_critical_feeds"]))
+    cards = st.columns(2)
+    for i, report in enumerate(intelligence["reports"]):
+        with cards[i % 2]:
+            with st.container(border=True):
+                st.markdown("**" + report["agent"] + "**")
+                st.write(report["bias"] + " · " + report["status"])
+                st.progress(min(1.0, abs(float(report["score"]))))
+                for item in report["evidence"]:
+                    st.write("• " + item)
+                for item in report["limitations"]:
+                    st.caption("Limit: " + item)
+    st.caption("Current specialists are deterministic evidence modules, not independent LLM agents. Cross-agent debate, historical calibration, spot/ETF flows and liquidation data remain outstanding.")
+    feed_rows = market_context.get("feed_status") or []
+    if feed_rows:
+        with st.expander("Independent market-feed health"):
+            st.dataframe(pd.DataFrame(feed_rows), use_container_width=True, hide_index=True)
+    ticker = market_context.get("ticker") or {}
+    book = market_context.get("orderbook") or {}
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("PERP MARK", f"{float(ticker['mark_price']):,.2f}" if ticker.get("mark_price") else "—")
+    m2.metric("PERP FUNDING · 8H", f"{float(ticker['funding_8h']):+.4%}" if ticker.get("funding_8h") is not None else "—")
+    m3.metric("BOOK IMBALANCE", f"{float(book['imbalance']):+.1%}" if book.get("imbalance") is not None else "—")
+    m4.metric("1M CANDLES", f"{len(market_context.get('candles') or []):,}")
 
 with tab_overview:
     st.subheader("Market snapshot")
@@ -214,18 +251,32 @@ with tab_options:
     else:
         filter_col, sort_col = st.columns([1.2, 1])
         with filter_col:
-            bucket = st.selectbox("Expiry bucket", ["All tracked", "Near 7 days", "Weekly", "Monthly"], index=0)
+            bucket = st.selectbox("Expiry bucket", ["All tracked", "Nearest 1 day", "Nearest 2 days", "Near 7 days", "Weekly", "Monthly"], index=0)
         with sort_col:
             sort_by = st.selectbox("Rank strikes by", ["Strike", "Open interest", "Volume", "Mark IV"], index=0)
         view = df_all.copy()
-        if bucket == "Near 7 days":
+        show_all_strikes = st.checkbox("Show all monitored strikes", value=False, help="By default, show strikes within ±10% of the latest ETH index price. All subscribed strikes remain stored.")
+        if bucket == "Nearest 1 day":
+            view = view[view["days_to_expiry"].between(0, 1, inclusive="both")]
+        elif bucket == "Nearest 2 days":
+            view = view[view["days_to_expiry"].between(0, 2, inclusive="both")]
+        elif bucket == "Near 7 days":
             view = view[view["days_to_expiry"].between(0, 7, inclusive="both")]
         elif bucket == "Weekly":
             view = view[view["expiry_date"].apply(lambda x: bool(x and x.weekday() == 4))]
         elif bucket == "Monthly":
             view = view[view["expiry_date"].apply(is_monthly_expiry)]
+        expiry_view = view.copy()
+        if spot and not show_all_strikes:
+            view = view[view["strike"].between(float(spot) * 0.90, float(spot) * 1.10)]
+            outside = expiry_view[~expiry_view.index.isin(view.index)]
+            with st.expander(f"Other monitored strikes outside ±10% ({len(outside)})"):
+                if outside.empty:
+                    st.caption("No outside-band strikes in this expiry bucket.")
+                else:
+                    st.dataframe(outside[["instrument", "expiry", "option_side", "strike", "open_interest", "volume", "mark_iv"]], use_container_width=True, hide_index=True)
         if view.empty:
-            st.warning("No contracts in this bucket are currently present in the subscribed data.")
+            st.warning("No contracts in this bucket are currently present inside the default ±10% strike band. Enable all monitored strikes to inspect the rest.")
         else:
             sort_key = {"Strike": "strike", "Open interest": "open_interest", "Volume": "volume", "Mark IV": "mark_iv"}[sort_by]
             view = view.sort_values(sort_key, ascending=(sort_by == "Strike"), na_position="last")

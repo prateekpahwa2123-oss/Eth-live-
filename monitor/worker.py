@@ -1,7 +1,23 @@
+import asyncio
 import threading
-from .engine import run_worker
+
+from .engine import DeribitMonitor
+from .market_data import PublicMarketPoller
+
+
+async def _run_workers():
+    # Keep the options websocket and independent public market-data poller alive
+    # in one background event loop. Failures in either task are logged by its loop.
+    await asyncio.gather(
+        DeribitMonitor().run(),
+        PublicMarketPoller().run(),
+    )
+
 
 def start_worker():
-    t = threading.Thread(target=run_worker, name="deribit-websocket-worker", daemon=True)
+    def runner():
+        asyncio.run(_run_workers())
+
+    t = threading.Thread(target=runner, name="eth-market-data-workers", daemon=True)
     t.start()
     return t
