@@ -85,13 +85,16 @@ class PublicMarketPoller:
         now = int(time.time() * 1000)
         if now - self.last_btc_candle_poll >= 60_000:
             try:
-                result = await self._call("public/get_tradingview_chart_data", {
-                    "instrument_name": "BTC-PERPETUAL",
-                    "start_timestamp": now - 48 * 60 * 60 * 1000,
-                    "end_timestamp": now,
-                    "resolution": "1",
-                })
-                self.store.save_candles("BTC-PERPETUAL", "1", result)
+                latest = self.store.latest_candle_tick("BTC-PERPETUAL", "1")
+                start = int(latest) + 60_000 if latest else now - 48 * 60 * 60 * 1000
+                if start < now:
+                    result = await self._call("public/get_tradingview_chart_data", {
+                        "instrument_name": "BTC-PERPETUAL",
+                        "start_timestamp": start,
+                        "end_timestamp": now,
+                        "resolution": "1",
+                    })
+                    self.store.save_candles("BTC-PERPETUAL", "1", result)
                 self.store.set_feed_status("btc_ohlc_1m")
                 self.last_btc_candle_poll = now
             except Exception as exc:
@@ -99,13 +102,16 @@ class PublicMarketPoller:
 
         if now - self.last_candle_poll >= 60_000:
             try:
-                result = await self._call("public/get_tradingview_chart_data", {
-                    "instrument_name": "ETH-PERPETUAL",
-                    "start_timestamp": now - 7 * 24 * 60 * 60 * 1000,
-                    "end_timestamp": now,
-                    "resolution": "1",
-                })
-                self.store.save_candles("ETH-PERPETUAL", "1", result)
+                latest = self.store.latest_candle_tick("ETH-PERPETUAL", "1")
+                start = int(latest) + 60_000 if latest else now - 48 * 60 * 60 * 1000
+                if start < now:
+                    result = await self._call("public/get_tradingview_chart_data", {
+                        "instrument_name": "ETH-PERPETUAL",
+                        "start_timestamp": start,
+                        "end_timestamp": now,
+                        "resolution": "1",
+                    })
+                    self.store.save_candles("ETH-PERPETUAL", "1", result)
                 self.store.set_feed_status("ohlc_1m")
                 self.last_candle_poll = now
             except Exception as exc:
