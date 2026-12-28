@@ -30,8 +30,27 @@ def _report(name, status, bias="UNAVAILABLE", score=0.0, evidence=None, limitati
     }
 
 
+def _recent_rows(rows, timestamp_field, max_age_seconds):
+    """Keep only timestamped observations within a bounded, non-future window."""
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    cutoff = now_ms - max_age_seconds * 1000
+    recent = []
+    for row in rows or []:
+        try:
+            stamp = int(row.get(timestamp_field) or 0)
+        except (TypeError, ValueError):
+            continue
+        if cutoff <= stamp <= now_ms:
+            recent.append(row)
+    return recent
+
+
 def analyze_options_positioning(instruments, trades, history):
     """Compare persisted OI/IV snapshots and option aggressor prints."""
+    # Only recent exchange-timestamped prints and fresh OI snapshots may
+    # influence the current options specialist or the risk-review veto.
+    trades = _recent_rows(trades, "trade_timestamp", 60 * 60)
+    history = _recent_rows(history, "observed_at_ms", 60 * 60)
     changes = defaultdict(list)
     grouped_trades = defaultdict(lambda: {"buy": 0.0, "sell": 0.0, "count": 0})
     by_name = {x.get("instrument"): x for x in instruments}
@@ -55,6 +74,9 @@ def analyze_options_positioning(instruments, trades, history):
         if len(rows) < 2:
             continue
         first, last = rows[0], rows[-1]
+        # A stale final observation cannot establish current positioning.
+        if not _recent_rows([last], "observed_at_ms", 180):
+            continue
         side = (by_name.get(name, {}).get("option_type") or "")
         if side not in oi_delta:
             continue
@@ -94,10 +116,12 @@ def analyze_options_positioning(instruments, trades, history):
     ])
     return _report("Options positioning", "PARTIAL", bias, score, evidence,
                    ["OI change does not identify long versus short opening.", "Aggressor direction is not proof of opening/closing.",
-                    "OI changes are weighted by the starting OI of contracts with comparable snapshots."])
+                    "OI changes are weighted by the starting OI of contracts with comparable snapshots.",
+                    "Only the last 60 minutes of prints and fresh OI observations are considered."])
 
 
 def analyze_trade_flow(trades):
+    trades = _recent_rows(trades, "trade_timestamp", 60 * 60)
     buy = sum(_number(x.get("usd_size")) for x in trades if (x.get("direction") or "").lower() == "buy")
     sell = sum(_number(x.get("usd_size")) for x in trades if (x.get("direction") or "").lower() == "sell")
     total = buy + sell
@@ -111,10 +135,12 @@ def analyze_trade_flow(trades):
                     f"Buy share of classified notional: {share:.1%}"],
                    ["Option premium notional is not equivalent to underlying spot demand.",
                     "Aggressor direction is not proof of opening or closing a position.",
+                    "Only exchange-timestamped prints from the last 60 minutes are considered.",
                     "No historical bid/ask quote matching or block-trade classification yet."])
 
 
 def analyze_volatility(history):
+    history = _recent_rows(history, "observed_at_ms", 60 * 60)
     by_instrument = defaultdict(list)
     for row in history:
         if row.get("mark_iv") is not None:
@@ -122,7 +148,7 @@ def analyze_volatility(history):
     moves = []
     for rows in by_instrument.values():
         rows = sorted(rows, key=lambda x: _number(x.get("observed_at_ms")))
-        if len(rows) >= 2:
+        if len(rows) >= 2 and _recent_rows([rows[-1]], "observed_at_ms", 180):
             moves.append(_number(rows[-1]["mark_iv"]) - _number(rows[0]["mark_iv"]))
     if not moves:
         return _report("Volatility", "INSUFFICIENT_DATA", limitations=["Need repeated IV snapshots for comparable contracts."])
@@ -131,7 +157,8 @@ def analyze_volatility(history):
     label = "IV EXPANDING" if avg > 0.5 else "IV COMPRESSING" if avg < -0.5 else "IV STABLE"
     return _report("Volatility", "PARTIAL", label, score,
                    [f"Comparable contracts: {len(moves)}", f"Mean mark-IV change: {avg:+.2f} volatility points"],
-                   ["Not delta-matched skew or a complete term structure.", "IV movement alone is not directional."])
+                   ["Not delta-matched skew or a complete term structure.", "IV movement alone is not directional.",
+                    "Only the last 60 minutes of history with a fresh latest observation are considered."])
 
 
 def build_intelligence(instruments, trades, history, market_context=None):
