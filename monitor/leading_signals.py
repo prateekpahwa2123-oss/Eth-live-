@@ -23,6 +23,22 @@ def _fresh(timestamp_ms, max_age_seconds):
     return 0 <= age <= max_age_seconds
 
 
+def _recent_oi_snapshots(snapshots, max_age_seconds=60 * 60, latest_max_age_seconds=180):
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    rows = []
+    for row in snapshots or []:
+        try:
+            stamp = int(row.get("observed_at_ms") or 0)
+        except (TypeError, ValueError):
+            continue
+        if now_ms - max_age_seconds * 1000 <= stamp <= now_ms:
+            rows.append(row)
+    rows.sort(key=lambda row: int(row.get("observed_at_ms") or 0))
+    if not rows or now_ms - int(rows[-1].get("observed_at_ms") or 0) > latest_max_age_seconds * 1000:
+        return []
+    return rows
+
+
 def evaluate_leading_setup(context):
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     # Candle timestamps are interval starts; ignore the unfinished current minute.
@@ -112,14 +128,14 @@ def evaluate_leading_setup(context):
         risks.append("Fresh spot aggressor flow unavailable; early directional confidence reduced.")
 
     ticker = context.get("ticker") or {}
-    snapshots = context.get("snapshots") or []
+    snapshots = _recent_oi_snapshots(context.get("snapshots"))
     if _fresh(ticker.get("observed_at_ms"), 90) and len(snapshots) >= 2:
         first_oi = _num(snapshots[0].get("open_interest"))
         last_oi = _num(snapshots[-1].get("open_interest"))
         funding = _num(ticker.get("funding_8h"))
         if first_oi and last_oi and first_oi > 0:
             oi_change = (last_oi - first_oi) / first_oi
-            evidence.append(f"Perpetual OI change in retained snapshots: {oi_change:+.2%}.")
+            evidence.append(f"Perpetual OI change over fresh snapshots (last 60m): {oi_change:+.2%}.")
             if oi_change >= 0.01 and funding is not None and abs(funding) <= 0.0005:
                 if near_resistance:
                     score += 0.16
