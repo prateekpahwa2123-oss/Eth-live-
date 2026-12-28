@@ -80,6 +80,11 @@ class MarketStore:
                   VALUES(?,?,?,?,?,?,?,?)""", rows)
 
 
+    def latest_spot_agg_id(self):
+        with self.connect() as db:
+            row = db.execute("SELECT MAX(agg_id) AS latest_id FROM spot_trades").fetchone()
+            return row["latest_id"] if row else None
+
     def save_spot_trades(self, trades):
         rows = []
         for trade in trades or []:
