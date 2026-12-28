@@ -80,9 +80,14 @@ class LeadingSignalTests(unittest.TestCase):
         self.assertTrue(result["early_warning"])
         self.assertEqual(result["risk_reward"]["risk_reward_ratio"], 1.0)
 
-    def test_gapped_or_duplicate_minute_history_is_withheld(self):
+    def test_gapped_minute_history_is_withheld(self):
         candles, _ = candles_for_setup("accepted")
-        del candles[20]
+        # Keep 43 rows after deletion so the continuity guard is exercised.
+        candles.insert(0, {
+            "tick_ms": candles[0]["tick_ms"] - 60_000,
+            "close": 100, "high": 100.1, "low": 99.9, "volume": 5,
+        })
+        del candles[21]
         result = evaluate_leading_setup({"candles": candles})
         self.assertEqual(result["stage"], "NO_SETUP")
         self.assertEqual(result["freshness"], "UNAVAILABLE")
