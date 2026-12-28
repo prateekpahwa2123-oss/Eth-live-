@@ -1,3 +1,4 @@
+sed -i 's/ping_timeout=20,/ping_timeout=60,/' monitor/engine.py
 import os
 from datetime import datetime, timezone, date
 import pandas as pd
