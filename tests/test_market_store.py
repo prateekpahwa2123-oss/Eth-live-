@@ -17,6 +17,23 @@ class SpotTradePersistenceTests(unittest.TestCase):
             ])
             self.assertEqual(store.latest_spot_agg_id(), 102)
 
+    def test_liquidation_order_updates_replace_cumulative_quantity(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = MarketStore(os.path.join(folder, "market.sqlite"))
+            event_time = int(datetime.now(timezone.utc).timestamp() * 1000)
+            event = {
+                "e": "forceOrder", "E": event_time,
+                "o": {"s": "ETHUSDT", "S": "SELL", "i": 987,
+                      "T": event_time, "ap": "2000", "z": "0.5", "q": "0.5"},
+            }
+            self.assertTrue(store.save_liquidation_event(event))
+            event["o"]["z"] = "0.75"
+            self.assertTrue(store.save_liquidation_event(event))
+            context = store.context(hours=48)
+            self.assertEqual(context["liquidations"]["event_count"], 1)
+            self.assertEqual(context["liquidations"]["sell_usd"], 1500)
+            self.assertEqual(len(context["liquidation_bins"]), 1)
+
     def test_spot_trade_inserts_are_idempotent(self):
         with tempfile.TemporaryDirectory() as folder:
             store = MarketStore(os.path.join(folder, "market.sqlite"))
