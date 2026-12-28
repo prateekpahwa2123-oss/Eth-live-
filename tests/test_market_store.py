@@ -1,4 +1,5 @@
 import os
+import json
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -46,6 +47,18 @@ class SpotTradePersistenceTests(unittest.TestCase):
             self.assertEqual(summary["evaluated"], 1)
             self.assertEqual(summary["directional_signals"], 1)
             self.assertEqual(summary["hit_rate"], 1.0)
+
+    def test_orderbook_persists_price_levels_for_wall_detection(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = MarketStore(os.path.join(folder, "market.sqlite"))
+            store.save_orderbook("ETH-PERPETUAL", {
+                "bids": [[2000, 1], [1999, 2]],
+                "asks": [[2001, 1], [2002, 2]],
+                "best_bid_price": 2000, "best_ask_price": 2001,
+            })
+            context = store.context(hours=48)
+            levels = json.loads(context["orderbook"]["levels_json"])
+            self.assertEqual(levels["bids"][0], [2000, 1])
 
     def test_latest_candle_tick_returns_incremental_cursor(self):
         with tempfile.TemporaryDirectory() as folder:
