@@ -17,6 +17,25 @@ class SpotTradePersistenceTests(unittest.TestCase):
             ])
             self.assertEqual(store.latest_spot_agg_id(), 102)
 
+    def test_controller_snapshot_evaluates_four_hour_directional_outcome(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = MarketStore(os.path.join(folder, "market.sqlite"))
+            now = int(datetime.now(timezone.utc).timestamp() * 1000)
+            observed = now - 4 * 60 * 60 * 1000 - 60_000
+            target = observed + 4 * 60 * 60 * 1000
+            self.assertTrue(store.save_controller_snapshot(
+                observed, 2000, "BULLISH", 0.6, "MEDIUM", 3, []
+            ))
+            store.save_candles("ETH-PERPETUAL", "1", {
+                "ticks": [target], "open": [2090], "high": [2110],
+                "low": [2080], "close": [2100], "volume": [50],
+            })
+            self.assertEqual(store.evaluate_controller_snapshots(now), 1)
+            summary = store.forecast_validation()["4h"]
+            self.assertEqual(summary["evaluated"], 1)
+            self.assertEqual(summary["directional_signals"], 1)
+            self.assertEqual(summary["hit_rate"], 1.0)
+
     def test_latest_candle_tick_returns_incremental_cursor(self):
         with tempfile.TemporaryDirectory() as folder:
             store = MarketStore(os.path.join(folder, "market.sqlite"))
