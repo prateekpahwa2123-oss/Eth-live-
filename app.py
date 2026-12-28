@@ -228,7 +228,7 @@ with tab_intel:
                     st.write("• " + item)
                 for item in report["limitations"]:
                     st.caption("Limit: " + item)
-    st.caption("Current specialists are deterministic evidence modules, not independent LLM agents. Cross-agent debate, historical calibration, spot/ETF flows and liquidation data remain outstanding.")
+    st.caption("Current specialists are deterministic evidence modules, not independent LLM agents. True multi-model debate, calibrated forecast probabilities, ETF/exchange netflows and macro-event feeds remain outstanding.")
     feed_rows = market_context.get("feed_status") or []
     if feed_rows:
         with st.expander("Independent market-feed health"):
