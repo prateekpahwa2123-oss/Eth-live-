@@ -86,23 +86,6 @@ market_context = market_store.context(48)
 intelligence = build_intelligence(instruments, recent_trades, option_history, market_context)
 
 now_utc = datetime.now(timezone.utc)
-snapshot_now_ms = int(now_utc.timestamp() * 1000)
-ticker_context = market_context.get("ticker") or {}
-ticker_observed_ms = int(ticker_context.get("observed_at_ms") or 0)
-ticker_age_ms = snapshot_now_ms - ticker_observed_ms
-snapshot_price = (
-    ticker_context.get("index_price")
-    if 0 <= ticker_age_ms <= 90_000 else None
-)
-market_store.save_controller_snapshot(
-    snapshot_now_ms, snapshot_price, intelligence["verdict"],
-    intelligence.get("directional_score"), intelligence.get("confidence"),
-    intelligence.get("independent_domains", 0), intelligence.get("missing_critical_feeds", []),
-)
-if snapshot_now_ms - st.session_state.get("_forecast_eval_at_ms", 0) >= 60_000:
-    market_store.evaluate_controller_snapshots(snapshot_now_ms)
-    st.session_state["_forecast_eval_at_ms"] = snapshot_now_ms
-market_context["forecast_validation"] = market_store.forecast_validation()
 
 
 def parse_expiry(value):
