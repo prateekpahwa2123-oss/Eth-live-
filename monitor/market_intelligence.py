@@ -67,6 +67,43 @@ def _aggregate_candles(candles, minutes):
     return [buckets[key] for key in sorted(buckets)]
 
 
+def _cluster_pivot_levels(levels, tolerance=0.0015):
+    clusters = []
+    for value in sorted(levels):
+        if not clusters:
+            clusters.append([value])
+            continue
+        center = sum(clusters[-1]) / len(clusters[-1])
+        if center and abs(value - center) / center <= tolerance:
+            clusters[-1].append(value)
+        else:
+            clusters.append([value])
+    return [sum(group) / len(group) for group in clusters]
+
+
+def _swing_levels(candles, spot, window=2):
+    highs, lows = [], []
+    for index in range(window, len(candles) - window):
+        current = candles[index]
+        if current.get("high") is None or current.get("low") is None:
+            continue
+        high = float(current["high"])
+        low = float(current["low"])
+        left = candles[index - window:index]
+        right = candles[index + 1:index + window + 1]
+        left_highs = [float(x["high"]) for x in left if x.get("high") is not None]
+        right_highs = [float(x["high"]) for x in right if x.get("high") is not None]
+        left_lows = [float(x["low"]) for x in left if x.get("low") is not None]
+        right_lows = [float(x["low"]) for x in right if x.get("low") is not None]
+        if left_highs and right_highs and high > max(left_highs) and high >= max(right_highs):
+            highs.append(high)
+        if left_lows and right_lows and low < min(left_lows) and low <= min(right_lows):
+            lows.append(low)
+    support = [x for x in _cluster_pivot_levels(lows) if x < spot]
+    resistance = [x for x in _cluster_pivot_levels(highs) if x > spot]
+    return sorted(support, reverse=True)[:3], sorted(resistance)[:3]
+
+
 def technical_snapshot(context):
     """Return transparent multi-timeframe metrics from the stored 1m feed."""
     raw = context.get("candles") or []
@@ -93,6 +130,17 @@ def technical_snapshot(context):
             vwap_den += volume
     if vwap_den:
         result["vwap_24h"] = vwap_num / vwap_den
+
+    frame_15m = _aggregate_candles(candles, 15)
+    closed_cutoff = now_ms - 15 * 60_000
+    recent_15m = [
+        x for x in frame_15m
+        if int(x.get("tick_ms") or 0) >= now_ms - 24 * 60 * 60 * 1000
+        and int(x.get("tick_ms") or 0) + 15 * 60_000 <= now_ms
+    ]
+    support, resistance = _swing_levels(recent_15m, result["latest_close"]) if len(recent_15m) >= 20 else ([], [])
+    result["support_levels"] = support
+    result["resistance_levels"] = resistance
 
     for label, minutes in (("1m", 1), ("5m", 5), ("15m", 15)):
         frame = candles if minutes == 1 else _aggregate_candles(candles, minutes)
@@ -137,10 +185,15 @@ def analyze_technical(context):
         evidence.append(f'Latest close {relation} 24h volume-weighted VWAP: {snapshot["vwap_24h"]:,.2f}')
     else:
         evidence.append("24h VWAP unavailable: no usable volume in retained candles.")
+    if snapshot.get("support_levels"):
+        evidence.append("Nearest 15m swing support levels: " + ", ".join(f"{x:,.2f}" for x in snapshot["support_levels"]))
+    if snapshot.get("resistance_levels"):
+        evidence.append("Nearest 15m swing resistance levels: " + ", ".join(f"{x:,.2f}" for x in snapshot["resistance_levels"]))
     limitations = [
         "5m and 15m candles are aggregated from the 1m perpetual feed, not separate exchange endpoints.",
         "VWAP is a rolling 24h candle-volume estimate, not session VWAP.",
-        "Indicators are descriptive; no validated support/resistance, liquidation map or calibrated forecast is available.",
+        "Swing levels are simple 15m pivot estimates, not validated institutional support/resistance or liquidity pools.",
+        "No liquidation map or calibrated forecast is available.",
     ]
     if len(frames) < 3:
         limitations.append("15m timeframe has insufficient history; score is normalized across available timeframes.")
