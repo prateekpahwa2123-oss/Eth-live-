@@ -215,6 +215,33 @@ with tab_intel:
     st.caption("Evidence-based specialist modules. Missing feeds are shown as unavailable, never guessed.")
     st.metric("Controller verdict", intelligence["verdict"], intelligence["confidence"] + " confidence")
     st.write(intelligence["reason"])
+    # Early warning and profit protection are separate from the confirmed controller verdict.
+    early = intelligence.get("leading_signal") or {}
+    st.subheader("Early-warning radar · before breakout")
+    e1, e2, e3 = st.columns(3)
+    e1.metric("Setup stage", early.get("stage", "UNAVAILABLE"))
+    e2.metric("Watch bias", early.get("bias", "NEUTRAL"))
+    e3.metric("Early warning", "YES" if early.get("early_warning") else "NO")
+    for item in early.get("evidence", []):
+        st.write("• " + item)
+    for item in early.get("risks", []):
+        st.caption("Caution: " + item)
+    st.caption("WATCH/BUILDING is not a confirmed breakout or entry instruction. Completed range breaks are separated from early warnings.")
+
+    profit = intelligence.get("profit_booking") or {}
+    st.subheader("Profit protection · weakening-move alerts")
+    p1, p2, p3 = st.columns(3)
+    p1.metric("Move direction", profit.get("move_direction", "UNKNOWN"))
+    p2.metric("Protection status", profit.get("status", "UNAVAILABLE"))
+    p3.metric("Suggested to book", f'{int(profit.get("book_percent") or 0)}%')
+    st.progress(min(1.0, max(0.0, float(profit.get("book_percent") or 0) / 100)))
+    st.write(profit.get("note", "Waiting for sufficient evidence."))
+    st.caption(f'Remaining position after suggested trim: {int(profit.get("remaining_position_percent") or 100)}% · Weakening clues: {int(profit.get("weakness_score") or 0)}')
+    for item in profit.get("evidence", []):
+        st.write("• " + item)
+    for item in profit.get("warnings", []):
+        st.caption("Data caution: " + item)
+    st.caption("Booking percentages are staged rule-based prompts on the open position, not automatic orders, guaranteed exits or calibrated profit forecasts.")
     if intelligence["missing_critical_feeds"]:
         st.warning("Critical independent feeds missing: " + ", ".join(intelligence["missing_critical_feeds"]))
     cards = st.columns(2)
