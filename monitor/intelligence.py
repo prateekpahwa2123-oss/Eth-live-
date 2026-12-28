@@ -104,6 +104,7 @@ def analyze_trade_flow(trades):
                    [f"Buy aggressor notional: ${buy:,.0f}", f"Sell aggressor notional: ${sell:,.0f}",
                     f"Buy share of classified notional: {share:.1%}"],
                    ["Option premium notional is not equivalent to underlying spot demand.",
+                    "Aggressor direction is not proof of opening or closing a position.",
                     "No historical bid/ask quote matching or block-trade classification yet."])
 
 
