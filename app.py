@@ -357,7 +357,7 @@ with tab_options:
         elif bucket == "Near 7 days":
             view = view[view["days_to_expiry"].between(0, 7, inclusive="both")]
         elif bucket == "Weekly":
-            view = view[view["expiry_date"].apply(lambda x: bool(x and x.weekday() == 4))]
+            view = view[view["expiry_date"].apply(lambda x: bool(x and x.weekday() == 4 and not is_monthly_expiry(x)))]
         elif bucket == "Monthly":
             view = view[view["expiry_date"].apply(is_monthly_expiry)]
         expiry_view = view.copy()
