@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 from .market_store import MarketStore
 
 BASE = "https://www.deribit.com/api/v2/"
+BINANCE_TRADES = "https://api.binance.com/api/v3/aggTrades?symbol=ETHUSDT&limit=1000"
 
 
 def _get(method, params, timeout=8):
@@ -38,6 +39,17 @@ class PublicMarketPoller:
             await asyncio.sleep(15)
 
     async def poll_once(self):
+        try:
+            request = Request(BINANCE_TRADES, headers={"User-Agent": "ETH-Intelligence/1.0"})
+            def fetch_spot():
+                with urlopen(request, timeout=8) as response:
+                    return json.loads(response.read().decode("utf-8"))
+            spot_trades = await asyncio.to_thread(fetch_spot)
+            self.store.save_spot_trades(spot_trades)
+            self.store.set_feed_status("binance_spot_trades")
+        except Exception as exc:
+            self.store.set_feed_status("binance_spot_trades", exc)
+
         jobs = [
             ("perpetual_ticker", "public/ticker", {"instrument_name": "ETH-PERPETUAL"}),
             ("orderbook", "public/get_order_book", {"instrument_name": "ETH-PERPETUAL", "depth": 20}),
