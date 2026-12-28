@@ -9,7 +9,7 @@ from monitor.config import DB_PATH, ALERTS_LIMIT
 from monitor.worker import start_worker
 from monitor.intelligence import build_intelligence
 from monitor.market_store import MarketStore
-from monitor.options_analytics import max_pain_by_expiry
+from monitor.options_analytics import max_pain_by_expiry, volatility_surface_by_expiry
 
 
 st.set_page_config(
@@ -406,7 +406,27 @@ with tab_vol:
             v1.metric("Average call mark IV", f"{calls.mean():.2f}" if not calls.empty else "—")
             v2.metric("Average put mark IV", f"{puts.mean():.2f}" if not puts.empty else "—")
             v3.metric("Put minus call IV", f"{puts.mean()-calls.mean():+.2f}" if not calls.empty and not puts.empty else "—")
-            st.caption("These are simple averages across currently tracked contracts, not delta-matched skew or an ATM term structure.")
+            st.caption("These simple averages are broad context only. The table below uses the nearest available option deltas for an approximate ATM IV term structure and 25-delta risk reversal.")
+            surface_rows = volatility_surface_by_expiry(instruments)
+            if surface_rows:
+                surface_df = pd.DataFrame(surface_rows)
+                st.markdown("**Delta-matched IV term structure + 25-delta skew**")
+                st.dataframe(
+                    surface_df, use_container_width=True, hide_index=True,
+                    column_config={
+                        "expiry": "Expiry",
+                        "atm_call_iv": st.column_config.NumberColumn("ATM call IV", format="%.2f"),
+                        "atm_put_iv": st.column_config.NumberColumn("ATM put IV", format="%.2f"),
+                        "atm_iv": st.column_config.NumberColumn("ATM IV estimate", format="%.2f"),
+                        "call_25d_iv": st.column_config.NumberColumn("25Δ call IV", format="%.2f"),
+                        "put_25d_iv": st.column_config.NumberColumn("25Δ put IV", format="%.2f"),
+                        "risk_reversal_25d": st.column_config.NumberColumn("25Δ RR (call-put)", format="%+.2f"),
+                        "contracts_used": "Contracts",
+                    },
+                )
+                st.caption("Risk reversal = 25Δ call IV minus 25Δ put IV. Values use the nearest available delta within ±0.15 and are estimates from the subscribed chain.")
+            else:
+                st.info("Delta-matched IV surface is unavailable until both sides have usable Greeks and IV.")
             iv_view = iv_df[["instrument", "expiry", "strike", "option_side", "mark_iv", "mark_price", "open_interest", "updated_at"]].sort_values(["expiry", "strike"])
             st.dataframe(iv_view, use_container_width=True, hide_index=True)
             st.info("IV squeeze detection needs a time-series baseline. The current database stores the latest ticker snapshot, not a historical IV series. We will not call a one-off low IV reading a squeeze.")
