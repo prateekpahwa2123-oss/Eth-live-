@@ -8,6 +8,7 @@ from monitor.store import Store
 from monitor.config import DB_PATH, ALERTS_LIMIT
 from monitor.worker import start_worker
 from monitor.intelligence import build_intelligence
+from monitor.market_store import MarketStore
 
 
 st.set_page_config(
@@ -79,7 +80,8 @@ instruments = store.get_instruments()
 recent_trades = store.get_recent_trades(100)
 trade_activity = store.get_trade_activity(60)
 option_history = store.get_instrument_history(24)
-intelligence = build_intelligence(instruments, recent_trades, option_history)
+market_context = MarketStore(DB_PATH).context(48)
+intelligence = build_intelligence(instruments, recent_trades, option_history, market_context)
 
 now_utc = datetime.now(timezone.utc)
 
@@ -186,7 +188,18 @@ with tab_intel:
                     st.write("• " + item)
                 for item in report["limitations"]:
                     st.caption("Limit: " + item)
-    st.caption("First-stage deterministic controller, not eight independent AI models. Cross-agent challenge, historical calibration and more feeds remain future stages.")
+    st.caption("Current specialists are deterministic evidence modules, not independent LLM agents. Cross-agent debate, historical calibration, spot/ETF flows and liquidation data remain outstanding.")
+    feed_rows = market_context.get("feed_status") or []
+    if feed_rows:
+        with st.expander("Independent market-feed health"):
+            st.dataframe(pd.DataFrame(feed_rows), use_container_width=True, hide_index=True)
+    ticker = market_context.get("ticker") or {}
+    book = market_context.get("orderbook") or {}
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("PERP MARK", f"{float(ticker['mark_price']):,.2f}" if ticker.get("mark_price") else "—")
+    m2.metric("PERP FUNDING · 8H", f"{float(ticker['funding_8h']):+.4%}" if ticker.get("funding_8h") is not None else "—")
+    m3.metric("BOOK IMBALANCE", f"{float(book['imbalance']):+.1%}" if book.get("imbalance") is not None else "—")
+    m4.metric("1M CANDLES", f"{len(market_context.get('candles') or []):,}")
 
 with tab_overview:
     st.subheader("Market snapshot")
