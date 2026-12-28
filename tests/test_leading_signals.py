@@ -80,5 +80,20 @@ class LeadingSignalTests(unittest.TestCase):
         self.assertTrue(result["early_warning"])
         self.assertEqual(result["risk_reward"]["risk_reward_ratio"], 1.0)
 
+    def test_gapped_or_duplicate_minute_history_is_withheld(self):
+        candles, _ = candles_for_setup("accepted")
+        del candles[20]
+        result = evaluate_leading_setup({"candles": candles})
+        self.assertEqual(result["stage"], "NO_SETUP")
+        self.assertEqual(result["freshness"], "UNAVAILABLE")
+        self.assertTrue(any("gaps or duplicate" in item for item in result["risks"]))
+
+    def test_duplicate_minute_timestamp_is_withheld(self):
+        candles, _ = candles_for_setup("accepted")
+        candles[20]["tick_ms"] = candles[19]["tick_ms"]
+        result = evaluate_leading_setup({"candles": candles})
+        self.assertEqual(result["stage"], "NO_SETUP")
+        self.assertTrue(any("gaps or duplicate" in item for item in result["risks"]))
+
 if __name__ == "__main__":
     unittest.main()
