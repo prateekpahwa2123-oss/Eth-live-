@@ -38,6 +38,18 @@ def _recent_oi_snapshots(snapshots, max_age_seconds=60 * 60, latest_max_age_seco
     return rows
 
 
+def _impulse_is_weakening(direction, prior_10m, latest_5m):
+    """Compare like-for-like directional impulses; ignore a countertrend prior window."""
+    sign = 1.0 if direction == "LONG" else -1.0
+    prior_directional = sign * prior_10m
+    latest_directional = sign * latest_5m
+    if prior_directional <= 0:
+        return False
+    # Convert the preceding 10m return to an equivalent 5m rate before comparing.
+    prior_5m_equivalent = (1.0 + prior_directional) ** 0.5 - 1.0
+    return latest_directional < prior_5m_equivalent * 0.35
+
+
 def evaluate_profit_booking(context):
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     # Candle timestamps are interval starts; ignore the unfinished current minute.
@@ -72,15 +84,16 @@ def evaluate_profit_booking(context):
     direction = "LONG" if move_return > 0 else "SHORT"
     result["move_direction"] = direction
     weakening = []
-    # Price impulse decelerating or reversing.
-    if direction == "LONG" and latest_impulse < prior_impulse * 0.35:
-        weakening.append("Upside impulse has materially decelerated versus the preceding 10m.")
-    elif direction == "SHORT" and latest_impulse > prior_impulse * 0.35:
-        weakening.append("Downside impulse has materially decelerated versus the preceding 10m.")
-    if direction == "LONG" and latest_impulse < 0:
-        weakening.append("Latest 5m impulse has turned negative against the upward move.")
-    elif direction == "SHORT" and latest_impulse > 0:
-        weakening.append("Latest 5m impulse has turned positive against the downward move.")
+    # Price impulse decelerating or reversing. Compare direction-adjusted,
+    # like-for-like 5m rates; a countertrend prior window is not evidence of
+    # weakening in the established 30m direction.
+    if _impulse_is_weakening(direction, prior_impulse, latest_impulse):
+        label = "Upside" if direction == "LONG" else "Downside"
+        weakening.append(f"{label} impulse has materially decelerated versus the preceding 10m.")
+    directional_latest_impulse = latest_impulse if direction == "LONG" else -latest_impulse
+    if directional_latest_impulse < 0:
+        label = "upward" if direction == "LONG" else "downward"
+        weakening.append(f"Latest 5m impulse has turned against the {label} move.")
 
     # RSI rollover is a separate momentum clue, not sufficient alone.
     changes = [closes[i] - closes[i-1] for i in range(1, len(closes))]
