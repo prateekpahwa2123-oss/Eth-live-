@@ -201,17 +201,19 @@ def _btc_eth_return_correlation(context):
     btc = {int(x["tick_ms"]): float(x["close"]) for x in context.get("btc_candles") or []
            if x.get("tick_ms") is not None and x.get("close") is not None}
     common = sorted(set(eth).intersection(btc))
-    if len(common) < 61:
+    if len(common) < 61 or not _fresh(common[-1], 180):
         return None, len(common)
     eth_returns, btc_returns = [], []
     for previous, current in zip(common, common[1:]):
+        if current - previous != 60_000:
+            continue
         if eth[previous] > 0 and btc[previous] > 0:
             eth_returns.append((eth[current] / eth[previous]) - 1)
             btc_returns.append((btc[current] / btc[previous]) - 1)
     if len(eth_returns) < 60:
         return None, len(common)
     try:
-        from statistics import correlation
+        from statistics import correlation, StatisticsError
         return correlation(eth_returns, btc_returns), len(common)
     except (StatisticsError, ValueError, ZeroDivisionError):
         return None, len(common)
