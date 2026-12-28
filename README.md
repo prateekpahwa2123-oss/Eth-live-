@@ -77,7 +77,7 @@ Copy `.env.example` to `.env` locally, or set environment variables in your host
 |---|---:|---|
 | `DERIBIT_WS_URL` | production WebSocket URL | Deribit endpoint |
 | `DB_PATH` | `data/monitor.sqlite` | SQLite database path |
-| `MAX_EXPIRIES` | `8` | Number of nearest active expiries subscribed |
+| `MAX_EXPIRIES` | `8` | Number of nearest active expiries subscribed, plus the nearest monthly expiry if outside the range |
 | `INSTRUMENT_REFRESH_SECONDS` | `900` | Refresh active instrument list |
 | `MIN_TRADE_USD` | `25000` | Large-trade alert threshold (amount × option price) |
 | `OI_CHANGE_PCT` | `3.0` | OI-change alert threshold between successive ticker snapshots |
