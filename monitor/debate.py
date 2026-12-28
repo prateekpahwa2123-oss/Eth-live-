@@ -29,13 +29,13 @@ def review_specialists(reports):
                 "scores": {left["agent"]: a, right["agent"]: b},
                 "resolution": "UNRESOLVED — retain both views; controller must not force directional consensus.",
             })
-    if len(usable) < 2:
-        status = "PENDING"
-        bias = "INSUFFICIENT INDEPENDENT EVIDENCE"
-        score = 0.0
-    elif challenges:
+    if challenges:
         status = "CONFLICT"
         bias = "CONFLICTS DETECTED"
+        score = 0.0
+    elif len(usable) < 2:
+        status = "PENDING"
+        bias = "INSUFFICIENT INDEPENDENT EVIDENCE"
         score = 0.0
     else:
         status = "PARTIAL"
