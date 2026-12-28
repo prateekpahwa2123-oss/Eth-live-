@@ -20,6 +20,7 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 - The controller only considers independent market domains for directional fusion; options-derived modules are not counted as independent confirmation.
 - Conflicting independent specialist scores are surfaced as unresolved challenges rather than averaged into a false consensus.
 - The dashboard defaults to strikes within ±10% of the ETH index and keeps other subscribed strikes available in a collapsed section.
+- The IV view estimates per-expiry ATM IV and 25-delta call-minus-put risk reversal using the nearest available option Greeks.
 - The Technical tab charts the Deribit ETH perpetual 1m feed and derives 5m/15m candles, EMA20/EMA50, RSI14 and a rolling 24h candle-volume VWAP estimate.
 - It also identifies nearby 15m pivot swing support/resistance levels from the retained 24h candle window; these are technical reference levels, not institutional liquidity pools.
 - The options chain compares each contract's first and latest retained OI/IV snapshots (up to 24h) and can rank OI increases or decreases without assigning buyer/writer identity.
