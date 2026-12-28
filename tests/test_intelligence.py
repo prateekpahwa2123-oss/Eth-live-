@@ -62,9 +62,9 @@ class IntelligenceTests(unittest.TestCase):
         from datetime import datetime, timezone
         now = int(datetime.now(timezone.utc).timestamp() * 1000)
         candles = [
-            {"tick_ms": now - (80-i)*60000, "open": 2000+i, "high": 2001+i,
+            {"tick_ms": now - (300-i)*60000, "open": 2000+i, "high": 2001+i,
              "low": 1999+i, "close": 2000+i, "volume": 1000}
-            for i in range(80)
+            for i in range(300)
         ]
         context = {
             "candles": candles,
