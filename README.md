@@ -13,6 +13,7 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 ## Intelligence layer currently on the upgrade branch
 
 - Historical option OI/IV snapshots are retained in SQLite; current options analysis remains probabilistic and does not infer buyer/writer identity from OI alone.
+- The options chain combines retained OI/IV changes with 60-minute per-contract buy/sell aggressor premium and supports net-aggressor ranking; these are clues, not position-opening proof.
 - Public Deribit polling collects ETH perpetual ticker/funding/basis, top-of-book depth snapshots and incremental one-minute ETH/BTC perpetual candles (48h bootstrap, then cursor-based updates).
 - Public Binance ETHUSDT aggregated spot trades are ingested incrementally by aggregate-trade ID for rolling aggressor-side spot CVD.
 - Deribit BTC-PERPETUAL 1m candles are collected to calculate fresh, timestamp-aligned BTC/ETH return correlation as context (not a directional signal).
