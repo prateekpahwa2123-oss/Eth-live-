@@ -118,6 +118,32 @@ def fmt_num(value, digits=2):
 
 
 df_all = pd.DataFrame(instruments)
+history_df = pd.DataFrame(option_history)
+history_metrics = pd.DataFrame(columns=[
+    "instrument", "oi_change", "oi_change_pct", "iv_change", "history_samples"
+])
+if not history_df.empty:
+    history_rows = []
+    for instrument, group in history_df.groupby("instrument"):
+        group = group.sort_values("observed_at_ms")
+        oi_rows = group.dropna(subset=["open_interest"])
+        if len(oi_rows) < 2:
+            continue
+        first_oi = float(oi_rows.iloc[0]["open_interest"])
+        last_oi = float(oi_rows.iloc[-1]["open_interest"])
+        first_iv = group["mark_iv"].dropna()
+        iv_change = None
+        if len(first_iv) >= 2:
+            iv_change = float(first_iv.iloc[-1]) - float(first_iv.iloc[0])
+        history_rows.append({
+            "instrument": instrument,
+            "oi_change": last_oi - first_oi,
+            "oi_change_pct": ((last_oi - first_oi) / first_oi * 100) if first_oi > 0 else None,
+            "iv_change": iv_change,
+            "history_samples": len(group),
+        })
+    if history_rows:
+        history_metrics = pd.DataFrame(history_rows)
 if not df_all.empty:
     df_all["expiry_date"] = df_all["expiry"].apply(parse_expiry)
     df_all["days_to_expiry"] = df_all["expiry_date"].apply(
@@ -127,6 +153,8 @@ if not df_all.empty:
     df_all["iv_pct"] = pd.to_numeric(df_all["mark_iv"], errors="coerce")
     df_all["oi"] = pd.to_numeric(df_all["open_interest"], errors="coerce")
     df_all["volume"] = pd.to_numeric(df_all["volume"], errors="coerce")
+    if not history_metrics.empty:
+        df_all = df_all.merge(history_metrics, on="instrument", how="left")
 
 # Header
 hleft, hright = st.columns([3, 1])
@@ -253,7 +281,7 @@ with tab_options:
         with filter_col:
             bucket = st.selectbox("Expiry bucket", ["All tracked", "Nearest 1 day", "Nearest 2 days", "Near 7 days", "Weekly", "Monthly"], index=0)
         with sort_col:
-            sort_by = st.selectbox("Rank strikes by", ["Strike", "Open interest", "Volume", "Mark IV"], index=0)
+            sort_by = st.selectbox("Rank strikes by", ["Strike", "Open interest", "OI increase", "OI decrease", "Volume", "Mark IV"], index=0)
         view = df_all.copy()
         show_all_strikes = st.checkbox("Show all monitored strikes", value=False, help="By default, show strikes within ±10% of the latest ETH index price. All subscribed strikes remain stored.")
         if bucket == "Nearest 1 day":
@@ -278,14 +306,25 @@ with tab_options:
         if view.empty:
             st.warning("No contracts in this bucket are currently present inside the default ±10% strike band. Enable all monitored strikes to inspect the rest.")
         else:
-            sort_key = {"Strike": "strike", "Open interest": "open_interest", "Volume": "volume", "Mark IV": "mark_iv"}[sort_by]
-            view = view.sort_values(sort_key, ascending=(sort_by == "Strike"), na_position="last")
+            sort_key = {
+                "Strike": "strike", "Open interest": "open_interest",
+                "OI increase": "oi_change", "OI decrease": "oi_change",
+                "Volume": "volume", "Mark IV": "mark_iv",
+            }[sort_by]
+            if sort_key not in view.columns:
+                view[sort_key] = pd.NA
+            view = view.sort_values(
+                sort_key,
+                ascending=(sort_by in ("Strike", "OI decrease")),
+                na_position="last",
+            )
             st.markdown("**Strike distribution · current tracked snapshot**")
             pivot = view.pivot_table(index="strike", columns="option_side", values="open_interest", aggfunc="sum", fill_value=0)
             if not pivot.empty:
                 st.bar_chart(pivot, height=230, use_container_width=True)
             cols = ["instrument", "expiry", "days_to_expiry", "option_side", "strike", "mark_price", "mark_iv",
-                    "open_interest", "volume", "best_bid_price", "best_ask_price", "delta", "gamma", "updated_at"]
+                    "open_interest", "oi_change", "oi_change_pct", "iv_change", "history_samples", "volume",
+                    "best_bid_price", "best_ask_price", "delta", "gamma", "updated_at"]
             out = view[[x for x in cols if x in view.columns]].copy()
             st.dataframe(
                 out, use_container_width=True, hide_index=True,
@@ -300,7 +339,7 @@ with tab_options:
                     "updated_at": "Updated (UTC)",
                 }
             )
-            st.caption("The current collector subscribes to the nearest configured expiries. This view does not imply full exchange-wide expiry coverage.")
+            st.caption("OI change compares the first and latest retained snapshots for each contract (up to 24h). Positive/negative OI change means contracts were added/removed from open interest; it does not identify buyer versus writer or opening intent. The collector subscribes only to the nearest configured expiries.")
 
 with tab_flow:
     st.subheader("Live options trade tape")
