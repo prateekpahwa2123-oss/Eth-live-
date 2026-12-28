@@ -1,6 +1,7 @@
 import unittest
 
 from monitor.intelligence import build_intelligence, analyze_trade_flow, analyze_options_positioning
+from monitor.market_intelligence import analyze_spot_macro
 
 
 class IntelligenceTests(unittest.TestCase):
@@ -80,6 +81,15 @@ class IntelligenceTests(unittest.TestCase):
                          result["missing_critical_feeds"])
         self.assertEqual(result["independent_domains"], 3)
         self.assertNotEqual(result["verdict"], "NO RELIABLE SIGNAL")
+
+    def test_btc_correlation_alone_does_not_satisfy_spot_confirmation(self):
+        from datetime import datetime, timezone
+        now = int(datetime.now(timezone.utc).timestamp() * 1000)
+        candles = [{"tick_ms": now - (61-i)*60000, "close": 2000+i} for i in range(61)]
+        btc_candles = [{"tick_ms": now - (61-i)*60000, "close": 60000+i*10} for i in range(61)]
+        report = analyze_spot_macro({"candles": candles, "btc_candles": btc_candles})
+        self.assertEqual(report["status"], "INSUFFICIENT_DATA")
+        self.assertTrue(any("correlation" in item.lower() for item in report["evidence"]))
 
     def test_options_oi_change_is_weighted_by_starting_open_interest(self):
         instruments = [
