@@ -263,7 +263,9 @@ with tab_intel:
         st.write("• " + item)
     for item in early.get("risks", []):
         st.caption("Caution: " + item)
-    st.caption("WATCH/BUILDING is not a confirmed breakout or entry instruction. Completed range breaks are separated from early warnings.")
+    if early.get("risk_reward"):
+        st.write("Illustrative setup geometry ·", early["risk_reward"])
+    st.caption("WATCH/BUILDING is not a confirmed breakout or entry instruction. A single close outside the range is only an attempt; acceptance needs 2 of 3 closes plus volume, and rejected breaks are flagged separately.")
 
     profit = intelligence.get("profit_booking") or {}
     st.subheader("Profit protection · weakening-move alerts")
