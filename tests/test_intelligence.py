@@ -1,6 +1,7 @@
 import unittest
 
 from monitor.intelligence import build_intelligence, analyze_trade_flow, analyze_options_positioning
+from monitor.market_intelligence import analyze_spot_macro
 
 
 class IntelligenceTests(unittest.TestCase):
@@ -40,7 +41,7 @@ class IntelligenceTests(unittest.TestCase):
         self.assertTrue(any("not proof" in x.lower() for x in result["limitations"]))
 
 
-    def test_spot_tape_alone_does_not_replace_macro_confirmation(self):
+    def test_spot_tape_does_not_claim_unavailable_macro_confirmation(self):
         from datetime import datetime, timezone
         now = int(datetime.now(timezone.utc).timestamp() * 1000)
         candles = [{"tick_ms": now - (80-i)*60000, "close": 2000+i} for i in range(80)]
@@ -55,8 +56,40 @@ class IntelligenceTests(unittest.TestCase):
                           "sell_usd": 30000, "trade_count": 100},
         }
         result = build_intelligence([], [], [], context)
-        self.assertEqual(result["verdict"], "NO RELIABLE SIGNAL")
-        self.assertIn("ETF / exchange-flow / macro confirmation", result["missing_critical_feeds"])
+        self.assertNotIn("ETF / exchange-flow / macro confirmation", result["missing_critical_feeds"])
+        self.assertTrue(any("ETF flows" in limitation for report in result["reports"]
+                            for limitation in report["limitations"]))
+
+    def test_unintegrated_optional_macro_feeds_are_not_permanent_hard_gate(self):
+        from datetime import datetime, timezone
+        now = int(datetime.now(timezone.utc).timestamp() * 1000)
+        candles = [
+            {"tick_ms": now - (300-i)*60000, "open": 2000+i, "high": 2001+i,
+             "low": 1999+i, "close": 2000+i, "volume": 1000}
+            for i in range(300)
+        ]
+        context = {
+            "candles": candles,
+            "ticker": {"observed_at_ms": now, "mark_price": 2081,
+                       "index_price": 2080, "funding_8h": -0.0001},
+            "snapshots": [{"open_interest": 100}, {"open_interest": 102}],
+            "spot_flow": {"last_trade_ms": now, "buy_usd": 70000,
+                          "sell_usd": 30000, "trade_count": 100},
+        }
+        result = build_intelligence([], [], [], context)
+        self.assertNotIn("ETF / exchange-flow / macro confirmation",
+                         result["missing_critical_feeds"])
+        self.assertEqual(result["independent_domains"], 3)
+        self.assertNotEqual(result["verdict"], "NO RELIABLE SIGNAL")
+
+    def test_btc_correlation_alone_does_not_satisfy_spot_confirmation(self):
+        from datetime import datetime, timezone
+        now = int(datetime.now(timezone.utc).timestamp() * 1000)
+        candles = [{"tick_ms": now - (61-i)*60000, "close": 2000+i} for i in range(61)]
+        btc_candles = [{"tick_ms": now - (61-i)*60000, "close": 60000+i*10} for i in range(61)]
+        report = analyze_spot_macro({"candles": candles, "btc_candles": btc_candles})
+        self.assertEqual(report["status"], "INSUFFICIENT_DATA")
+        self.assertTrue(any("correlation" in item.lower() for item in report["evidence"]))
 
     def test_options_oi_change_is_weighted_by_starting_open_interest(self):
         instruments = [

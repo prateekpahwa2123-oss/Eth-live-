@@ -38,7 +38,8 @@ The `eth-intelligence-completion` branch adds per-strike aggressor/OI/IV evidenc
 ## Data coverage still incomplete
 
 - Binance spot aggressor flow is one venue's tape, not total spot demand or exchange netflows.
-- ETF flow, wallet/exchange netflows, BTC correlation and macro-event feeds are not integrated.
+- ETF flow, wallet/exchange netflows and macro-event feeds are not integrated. Their absence is disclosed as a coverage limitation, not treated as a live-feed freshness failure; stale or missing required live feeds still block directional fusion.
+- BTC/ETH return correlation is integrated from timestamp-aligned 1m perpetual candles as context only, not as a directional signal.
 - Liquidation maps, historical block-trade classification, full multi-timeframe technical structure and calibrated 4H/12H/24H forecast outcomes are not available.
 - The cross-examination layer is deterministic and transparent; it is not eight independent language-model agents debating each other.
 - A missing or stale critical feed intentionally prevents a directional controller verdict.
@@ -67,7 +68,7 @@ streamlit run app.py
 
 Open the local URL Streamlit prints (normally http://localhost:8501).
 
-The WebSocket worker starts inside the Streamlit process. Keep the process running for continuous monitoring. The dashboard refreshes every 3 seconds; the data collector itself is event-driven.
+The WebSocket worker starts inside the Streamlit process. Keep the process running for continuous monitoring. The dashboard refreshes every 15 seconds; the data collector itself is event-driven.
 
 ## Deploy on Render
 

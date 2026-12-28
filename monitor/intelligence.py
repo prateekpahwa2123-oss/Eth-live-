@@ -158,8 +158,9 @@ def build_intelligence(instruments, trades, history, market_context=None):
     missing_critical = sorted(independent_required.intersection(
         r["agent"] for r in reports if r["status"] != "PARTIAL"
     ))
-    if any("ETF flows" in limitation for report in reports for limitation in report.get("limitations", [])):
-        missing_critical.append("ETF / exchange-flow / macro confirmation")
+    # ETF, exchange/wallet netflows and macro-event feeds are not integrated.
+    # Keep these as explicit coverage limitations; they are not live feeds that
+    # can be freshness-checked, so they must not create an unconditional veto.
     directional_score = None
     if review["report"]["status"] == "CONFLICT":
         verdict = "NO RELIABLE SIGNAL"
