@@ -134,7 +134,7 @@ def evaluate_profit_booking(context):
             f"RSI14: {rsi_now:.1f} (prior comparison: {rsi_prev:.1f}).",
         ] + weakening,
         "note": (
-            f"Rule-based prompt: consider booking {booking}% of the open position and retaining {100-booking}% only if the thesis remains valid."
+            f"Rule-based prompt: if your position is aligned with this detected move, consider booking {booking}% of that position and retaining {100-booking}% only if the thesis remains valid."
             if booking else "No independent weakening clues detected by this module; this does not guarantee the move will continue."
         ),
     })
