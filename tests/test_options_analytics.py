@@ -1,0 +1,29 @@
+import unittest
+
+from monitor.options_analytics import max_pain_by_expiry
+
+
+class OptionsAnalyticsTests(unittest.TestCase):
+    def test_max_pain_and_put_call_ratio_are_calculated_per_expiry(self):
+        rows = [
+            {"expiry": "30DEC26", "strike": 100, "option_type": "C", "open_interest": 10},
+            {"expiry": "30DEC26", "strike": 110, "option_type": "C", "open_interest": 10},
+            {"expiry": "30DEC26", "strike": 90, "option_type": "P", "open_interest": 10},
+            {"expiry": "30DEC26", "strike": 100, "option_type": "P", "open_interest": 10},
+            {"expiry": "06JAN27", "strike": 100, "option_type": "C", "open_interest": 0},
+        ]
+        result = max_pain_by_expiry(rows, spot=105)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["max_pain_strike"], 100)
+        self.assertEqual(result[0]["put_call_oi_ratio"], 1)
+        self.assertAlmostEqual(result[0]["distance_pct"], (100 / 105 - 1) * 100)
+
+    def test_empty_or_invalid_chain_returns_no_estimate(self):
+        self.assertEqual(max_pain_by_expiry([], spot=2000), [])
+        self.assertEqual(max_pain_by_expiry([
+            {"expiry": "30DEC26", "strike": "bad", "option_type": "C", "open_interest": 5}
+        ]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
