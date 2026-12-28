@@ -7,6 +7,7 @@ from streamlit_autorefresh import st_autorefresh
 from monitor.store import Store
 from monitor.config import DB_PATH, ALERTS_LIMIT
 from monitor.worker import start_worker
+from monitor.intelligence import build_intelligence
 
 
 st.set_page_config(
@@ -77,6 +78,8 @@ alerts = store.get_alerts(ALERTS_LIMIT)
 instruments = store.get_instruments()
 recent_trades = store.get_recent_trades(100)
 trade_activity = store.get_trade_activity(60)
+option_history = store.get_instrument_history(24)
+intelligence = build_intelligence(instruments, recent_trades, option_history)
 
 now_utc = datetime.now(timezone.utc)
 
@@ -160,9 +163,30 @@ st.markdown(
 )
 st.markdown("</div>", unsafe_allow_html=True)
 
-tab_overview, tab_options, tab_flow, tab_vol, tab_tech, tab_alerts = st.tabs(
-    ["⌂  Overview", "◈  Options chain", "⇄  Trade flow", "◌  IV & volatility", "⌁  Technical confluence", "⚑  Alerts & health"]
+tab_intel, tab_overview, tab_options, tab_flow, tab_vol, tab_tech, tab_alerts = st.tabs(
+    ["✦  Intelligence", "⌂  Overview", "◈  Options chain", "⇄  Trade flow", "◌  IV & volatility", "⌁  Technical confluence", "⚑  Alerts & health"]
 )
+
+
+with tab_intel:
+    st.subheader("ETH Smart Money Intelligence")
+    st.caption("Evidence-based specialist modules. Missing feeds are shown as unavailable, never guessed.")
+    st.metric("Controller verdict", intelligence["verdict"], intelligence["confidence"] + " confidence")
+    st.write(intelligence["reason"])
+    if intelligence["missing_critical_feeds"]:
+        st.warning("Critical independent feeds missing: " + ", ".join(intelligence["missing_critical_feeds"]))
+    cards = st.columns(2)
+    for i, report in enumerate(intelligence["reports"]):
+        with cards[i % 2]:
+            with st.container(border=True):
+                st.markdown("**" + report["agent"] + "**")
+                st.write(report["bias"] + " · " + report["status"])
+                st.progress(min(1.0, abs(float(report["score"]))))
+                for item in report["evidence"]:
+                    st.write("• " + item)
+                for item in report["limitations"]:
+                    st.caption("Limit: " + item)
+    st.caption("First-stage deterministic controller, not eight independent AI models. Cross-agent challenge, historical calibration and more feeds remain future stages.")
 
 with tab_overview:
     st.subheader("Market snapshot")
