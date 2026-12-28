@@ -73,7 +73,7 @@ class OptionsAnalyticsTests(unittest.TestCase):
         self.assertAlmostEqual(rows[0]["oi_change_pct"], 10)
         self.assertEqual(rows[0]["iv_change"], 3)
         self.assertNotIn("buyer", rows[0]["signal"].lower())
-        self.assertEqual(rows[0]["evidence_quality"], "MODERATE")
+        self.assertEqual(rows[0]["evidence_quality"], "STRONG OBSERVATIONAL EVIDENCE")
 
     def test_strike_flow_marks_missing_oi_history_as_flow_only(self):
         rows = rank_strike_flow(
