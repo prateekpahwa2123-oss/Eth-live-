@@ -136,7 +136,7 @@ def build_intelligence(instruments, trades, history, market_context=None):
         market_reports["liquidity"],
         market_reports["futures"],
         analyze_volatility(history),
-        _report("Spot & macro", "FEED_MISSING", limitations=["No spot CVD, exchange flows, ETF flow or macro event feed connected."]),
+        market_reports["spot_macro"],
     ]
 
     review = review_specialists(reports)
