@@ -1,5 +1,7 @@
 """Independent market-feed specialists for ETH technical, liquidity and leverage evidence."""
 from datetime import datetime, timezone
+import json
+from statistics import median
 
 
 def _report(agent, status, bias="UNAVAILABLE", score=0.0, evidence=None, limitations=None):
@@ -198,6 +200,28 @@ def analyze_technical(context):
         limitations.append("15m timeframe has insufficient history; score is normalized across available timeframes.")
     return _report("Technical analysis", "PARTIAL", bias, score, evidence, limitations)
 
+def _largest_book_wall(levels_json, side):
+    try:
+        levels = json.loads(levels_json or "{}").get(side) or []
+        notionals = []
+        for level in levels:
+            if len(level) < 2:
+                continue
+            price, quantity = float(level[0]), float(level[1])
+            if price > 0 and quantity > 0:
+                notionals.append((price, price * quantity))
+        if len(notionals) < 3:
+            return None
+        typical = median(value for _, value in notionals)
+        price, notional = max(notionals, key=lambda item: item[1])
+        ratio = notional / typical if typical > 0 else 0
+        if notional < 10_000 or ratio < 3:
+            return None
+        return price, notional, ratio
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+
+
 def analyze_liquidity(context):
     book = context.get("orderbook")
     if not book or not _fresh(book.get("observed_at_ms"), 60):
@@ -208,13 +232,21 @@ def analyze_liquidity(context):
         return _report("Liquidity intelligence", "INSUFFICIENT_DATA")
     score = max(-1.0, min(1.0, float(imbalance) * 2.5))
     bias = "BID DEPTH HEAVIER" if score > 0.15 else "ASK DEPTH HEAVIER" if score < -0.15 else "BALANCED DEPTH"
-    return _report("Liquidity intelligence", "PARTIAL", bias, score,
-                   [f"Top-20 bid depth: ${float(book.get('bid_depth_usd') or 0):,.0f}",
-                    f"Top-20 ask depth: ${float(book.get('ask_depth_usd') or 0):,.0f}",
-                    f"Depth imbalance: {float(imbalance):+.1%}",
-                    f"Quoted spread: {float(book.get('spread_bps') or 0):.2f} bps"],
+    evidence = [
+        f"Top-20 bid depth: ${float(book.get('bid_depth_usd') or 0):,.0f}",
+        f"Top-20 ask depth: ${float(book.get('ask_depth_usd') or 0):,.0f}",
+        f"Depth imbalance: {float(imbalance):+.1%}",
+        f"Quoted spread: {float(book.get('spread_bps') or 0):.2f} bps",
+    ]
+    bid_wall = _largest_book_wall(book.get("levels_json"), "bids")
+    ask_wall = _largest_book_wall(book.get("levels_json"), "asks")
+    if bid_wall:
+        evidence.append(f"Large bid wall: ${bid_wall[1]:,.0f} at ${bid_wall[0]:,.2f} ({bid_wall[2]:.1f}× median level)")
+    if ask_wall:
+        evidence.append(f"Large ask wall: ${ask_wall[1]:,.0f} at ${ask_wall[0]:,.2f} ({ask_wall[2]:.1f}× median level)")
+    return _report("Liquidity intelligence", "PARTIAL", bias, score, evidence,
                    ["Displayed depth can be cancelled and is not proof of resting intent.",
-                    "Sweep history and liquidation clusters are not yet available."])
+                    "Wall sizes are snapshots of the top-20 book and can disappear; sweep history is unavailable."])
 
 
 def analyze_futures(context):
