@@ -134,5 +134,30 @@ class SpotTradePersistenceTests(unittest.TestCase):
             self.assertEqual(store.forecast_validation()["4h"]["evaluated"], 0)
 
 
+    def test_intelligence_signal_history_persists_only_state_transitions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = MarketStore(os.path.join(folder, "market.sqlite"))
+            leading = {
+                "stage": "BUILDING", "bias": "BULLISH", "early_warning": True,
+                "invalidation": "Invalid below 1980",
+            }
+            profit = {
+                "status": "HOLDING_STRENGTH", "move_direction": "LONG",
+                "book_percent": 0, "weakness_score": 0,
+                "note": "No weakening clues.",
+            }
+            self.assertEqual(store.record_intelligence_signals(leading, profit, now_ms=1000), 2)
+            # Same state on the next 15-second dashboard refresh adds no duplicates.
+            self.assertEqual(store.record_intelligence_signals(leading, profit, now_ms=16000), 0)
+            leading["stage"] = "BREAKOUT_ATTEMPT"
+            self.assertEqual(store.record_intelligence_signals(leading, profit, now_ms=31000), 1)
+            history = store.get_intelligence_signal_history(10)
+            self.assertEqual(len(history), 3)
+            self.assertEqual(history[0]["state"], "BREAKOUT_ATTEMPT")
+            self.assertEqual(history[0]["severity"], "WARNING")
+            self.assertEqual({row["signal_type"] for row in history},
+                             {"EARLY_BREAKOUT", "PROFIT_PROTECTION"})
+
+
 if __name__ == "__main__":
     unittest.main()
