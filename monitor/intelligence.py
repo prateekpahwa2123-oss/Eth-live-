@@ -45,7 +45,8 @@ def analyze_options_positioning(instruments, trades, history):
             grouped_trades[side]["count"] += 1
 
     oi_delta = {"C": 0.0, "P": 0.0}
-    iv_delta = {"C": [], "P": []}
+    oi_start = {"C": 0.0, "P": 0.0}
+    oi_end = {"C": 0.0, "P": 0.0}
     comparable = 0
     for name, rows in changes.items():
         rows = sorted(rows, key=lambda x: _number(x.get("observed_at_ms")))
@@ -57,10 +58,13 @@ def analyze_options_positioning(instruments, trades, history):
             continue
         start_oi, end_oi = _number(first.get("open_interest")), _number(last.get("open_interest"))
         if start_oi > 0:
-            oi_delta[side] += (end_oi - start_oi) / start_oi
+            oi_start[side] += start_oi
+            oi_end[side] += end_oi
             comparable += 1
-        if first.get("mark_iv") is not None and last.get("mark_iv") is not None:
-            iv_delta[side].append(_number(last.get("mark_iv")) - _number(first.get("mark_iv")))
+
+    for side in ("C", "P"):
+        if oi_start[side] > 0:
+            oi_delta[side] = (oi_end[side] - oi_start[side]) / oi_start[side]
 
     call = grouped_trades["C"]
     put = grouped_trades["P"]
@@ -88,7 +92,7 @@ def analyze_options_positioning(instruments, trades, history):
     ])
     return _report("Options positioning", "PARTIAL", bias, score, evidence,
                    ["OI change does not identify long versus short opening.", "Aggressor direction is not proof of opening/closing.",
-                    "Aggregate percentage changes are unweighted across contracts."])
+                    "OI changes are weighted by the starting OI of contracts with comparable snapshots."])
 
 
 def analyze_trade_flow(trades):
