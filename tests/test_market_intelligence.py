@@ -32,6 +32,16 @@ class MarketSpecialistTests(unittest.TestCase):
         self.assertEqual(report["status"], "PARTIAL")
         self.assertEqual(report["bias"], "BID DEPTH HEAVIER")
 
+    def test_spot_cvd_is_partial_and_discloses_missing_etf_flows(self):
+        from monitor.market_intelligence import analyze_spot_macro
+        report = analyze_spot_macro({"spot_flow": {
+            "last_trade_ms": now_ms(), "buy_usd": 70000,
+            "sell_usd": 30000, "trade_count": 100
+        }})
+        self.assertEqual(report["status"], "PARTIAL")
+        self.assertEqual(report["bias"], "BUY-AGGRESSOR SPOT")
+        self.assertTrue(any("ETF flows" in x for x in report["limitations"]))
+
     def test_futures_requires_fresh_ticker(self):
         self.assertEqual(analyze_futures({})["status"], "INSUFFICIENT_DATA")
 
