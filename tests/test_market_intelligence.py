@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 
 from monitor.market_intelligence import (
-    analyze_technical, analyze_liquidity, analyze_futures, build_market_reports, technical_snapshot, _swing_levels
+    analyze_technical, analyze_liquidity, analyze_futures, build_market_reports, technical_snapshot, _swing_levels, analyze_liquidations
 )
 
 
@@ -69,12 +69,21 @@ class MarketSpecialistTests(unittest.TestCase):
         self.assertEqual(report["status"], "PARTIAL")
         self.assertTrue(any("BTC/ETH 1m return correlation" in x for x in report["evidence"]))
 
+    def test_liquidation_tape_is_descriptive_not_directional_score(self):
+        report = analyze_liquidations({"liquidations": {
+            "last_event_ms": now_ms(), "buy_usd": 80000,
+            "sell_usd": 20000, "event_count": 10,
+        }})
+        self.assertEqual(report["status"], "PARTIAL")
+        self.assertEqual(report["bias"], "SHORT LIQUIDATIONS DOMINANT")
+        self.assertEqual(report["score"], 0.0)
+
     def test_futures_requires_fresh_ticker(self):
         self.assertEqual(analyze_futures({})["status"], "INSUFFICIENT_DATA")
 
     def test_market_report_set_has_three_independent_modules(self):
         reports = build_market_reports({})
-        self.assertEqual(set(reports), {"technical", "liquidity", "futures", "spot_macro"})
+        self.assertEqual(set(reports), {"technical", "liquidity", "futures", "spot_macro", "liquidations"})
         self.assertTrue(all(x["status"] == "INSUFFICIENT_DATA" for x in reports.values()))
 
 
