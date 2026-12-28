@@ -5,7 +5,7 @@ from monitor.leading_signals import evaluate_leading_setup
 
 
 def candles_for_setup(mode="building"):
-    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    now = (int(datetime.now(timezone.utc).timestamp() * 1000) // 60_000) * 60_000 - 60_000
     rows = []
     for i in range(20):
         rows.append({
@@ -34,6 +34,17 @@ def candles_for_setup(mode="building"):
 
 
 class LeadingSignalTests(unittest.TestCase):
+    def test_unfinished_current_minute_cannot_confirm_a_breakout(self):
+        candles, now = candles_for_setup("attempt")
+        current_minute = (int(datetime.now(timezone.utc).timestamp() * 1000) // 60_000) * 60_000
+        candles.append({
+            "tick_ms": current_minute, "close": 102.0, "high": 102.1,
+            "low": 101.9, "volume": 1000,
+        })
+        result = evaluate_leading_setup({"candles": candles})
+        self.assertEqual(result["stage"], "BREAKOUT_ATTEMPT")
+        self.assertIn("not accepted", " ".join(result["risks"]).lower())
+
     def test_accepted_breakout_requires_two_of_three_closes_and_volume(self):
         candles, _ = candles_for_setup("accepted")
         result = evaluate_leading_setup({"candles": candles})

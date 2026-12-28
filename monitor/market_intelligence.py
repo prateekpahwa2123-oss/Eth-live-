@@ -109,8 +109,12 @@ def _swing_levels(candles, spot, window=2):
 def technical_snapshot(context):
     """Return transparent multi-timeframe metrics from the stored 1m feed."""
     raw = context.get("candles") or []
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    # Deribit candle ticks identify the interval start. Exclude the still-forming
+    # one-minute candle so indicators never treat an interim close as confirmed.
     candles = sorted(
-        [x for x in raw if x.get("close") is not None],
+        [x for x in raw if x.get("close") is not None
+         and int(x.get("tick_ms") or 0) + 60_000 <= now_ms],
         key=lambda x: int(x.get("tick_ms") or 0),
     )
     result = {"timeframes": [], "vwap_24h": None, "latest_close": None,
@@ -119,7 +123,6 @@ def technical_snapshot(context):
         return result
     result["latest_close"] = float(candles[-1]["close"])
     result["fresh"] = _fresh(candles[-1].get("tick_ms"), 180)
-    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     recent = [x for x in candles if int(x.get("tick_ms") or 0) >= now_ms - 24 * 60 * 60 * 1000]
     vwap_num = 0.0
     vwap_den = 0.0
@@ -144,7 +147,10 @@ def technical_snapshot(context):
     result["resistance_levels"] = resistance
 
     for label, minutes in (("1m", 1), ("5m", 5), ("15m", 15)):
-        frame = candles if minutes == 1 else _aggregate_candles(candles, minutes)
+        frame = candles if minutes == 1 else [
+            x for x in _aggregate_candles(candles, minutes)
+            if int(x.get("tick_ms") or 0) + minutes * 60_000 <= now_ms
+        ]
         closes = [float(x["close"]) for x in frame if x.get("close") is not None]
         if len(closes) < 60:
             result["timeframes"].append({

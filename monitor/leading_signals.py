@@ -24,8 +24,12 @@ def _fresh(timestamp_ms, max_age_seconds):
 
 
 def evaluate_leading_setup(context):
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    # Candle timestamps are interval starts; ignore the unfinished current minute.
     candles = sorted(
-        [x for x in (context.get("candles") or []) if _num(x.get("close")) is not None],
+        [x for x in (context.get("candles") or [])
+         if _num(x.get("close")) is not None
+         and int(x.get("tick_ms") or 0) + 60_000 <= now_ms],
         key=lambda x: int(x.get("tick_ms") or 0),
     )
     result = {

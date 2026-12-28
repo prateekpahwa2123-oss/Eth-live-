@@ -22,6 +22,23 @@ class MarketSpecialistTests(unittest.TestCase):
     def test_technical_requires_fresh_candles(self):
         self.assertEqual(analyze_technical({"candles": []})["status"], "INSUFFICIENT_DATA")
 
+    def test_technical_snapshot_ignores_unfinished_current_minute(self):
+        current_minute = (now_ms() // 60_000) * 60_000
+        base = current_minute - 80 * 60_000
+        candles = [
+            {"tick_ms": base + i * 60_000, "close": 2000 + i,
+             "high": 2001 + i, "low": 1999 + i, "volume": 10}
+            for i in range(80)
+        ]
+        candles.append({
+            "tick_ms": current_minute, "close": 9999,
+            "high": 10000, "low": 9998, "volume": 10000,
+        })
+        snapshot = technical_snapshot({"candles": candles})
+        self.assertEqual(snapshot["candle_count_1m"], 80)
+        self.assertEqual(snapshot["latest_close"], 2079)
+        self.assertTrue(snapshot["fresh"])
+
     def test_technical_scores_a_rising_market_across_timeframes(self):
         candles = []
         base = now_ms() - 999 * 60_000

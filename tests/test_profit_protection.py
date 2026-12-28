@@ -9,19 +9,23 @@ class ProfitProtectionTests(unittest.TestCase):
         self.now = int(datetime.now(timezone.utc).timestamp() * 1000)
 
     def test_no_meaningful_move_does_not_recommend_booking(self):
+        last_closed = (self.now // 60_000) * 60_000 - 60_000
         candles = [
-            {"tick_ms": self.now - (40-i)*60000, "close": 2000 + i * 0.01,
+            {"tick_ms": last_closed - (39-i)*60000, "close": 2000 + i * 0.01,
              "high": 2000 + i * 0.01, "low": 1999 + i * 0.01, "volume": 10}
             for i in range(40)
         ]
+        candles.append({"tick_ms": (self.now // 60_000) * 60_000, "close": 2200,
+                        "high": 2201, "low": 2199, "volume": 1000})
         result = evaluate_profit_booking({"candles": candles})
         self.assertEqual(result["status"], "NO_MATERIAL_MOVE")
         self.assertEqual(result["book_percent"], 0)
 
     def test_multiple_distinct_weakness_clues_raise_trim_percentage(self):
         closes = [100 + i * 0.35 for i in range(31)] + [110.0, 109.7, 109.4, 109.1, 108.8]
+        last_closed = (self.now // 60_000) * 60_000 - 60_000
         candles = [
-            {"tick_ms": self.now - (len(closes)-i-1)*60000, "close": price,
+            {"tick_ms": last_closed - (len(closes)-i-1)*60000, "close": price,
              "high": price + 0.1, "low": price - 0.1, "volume": 10}
             for i, price in enumerate(closes)
         ]
