@@ -44,7 +44,7 @@ class MarketSpecialistTests(unittest.TestCase):
 
     def test_technical_scores_a_rising_market_across_timeframes(self):
         candles = []
-        base = now_ms() - 999 * 60_000
+        base = (now_ms() // 60_000) * 60_000 - 999 * 60_000
         for i in range(1000):
             close = 2000 + i * 0.2
             candles.append({
@@ -58,6 +58,22 @@ class MarketSpecialistTests(unittest.TestCase):
         snapshot = technical_snapshot({"candles": candles})
         self.assertEqual([x["timeframe"] for x in snapshot["timeframes"]], ["1m", "5m", "15m"])
         self.assertIsNotNone(snapshot["vwap_24h"])
+
+    def test_technical_timeframes_withhold_gapped_recent_candles(self):
+        candles = []
+        base = now_ms() - 999 * 60_000
+        for i in range(1000):
+            close = 2000 + i * 0.2
+            candles.append({
+                "tick_ms": base + i * 60_000, "open": close - 0.1,
+                "high": close + 0.2, "low": close - 0.2,
+                "close": close, "volume": 10,
+            })
+        # Remove a minute from the recent indicator window.
+        del candles[-50]
+        snapshot = technical_snapshot({"candles": candles})
+        self.assertTrue(all(x["status"] == "INSUFFICIENT_DATA"
+                            for x in snapshot["timeframes"]))
 
     def test_liquidity_uses_fresh_depth_and_flags_large_book_walls(self):
         levels = {
