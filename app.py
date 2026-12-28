@@ -9,6 +9,7 @@ from monitor.config import DB_PATH, ALERTS_LIMIT
 from monitor.worker import start_worker
 from monitor.intelligence import build_intelligence
 from monitor.market_store import MarketStore
+from monitor.options_analytics import max_pain_by_expiry
 
 
 st.set_page_config(
@@ -274,6 +275,26 @@ with tab_overview:
 with tab_options:
     st.subheader("Expiry-wise options intelligence")
     st.caption("Only contracts currently subscribed and present in the local live snapshot are displayed.")
+    if not df_all.empty:
+        st.markdown("**Max pain + put/call OI by expiry**")
+        pain_rows = max_pain_by_expiry(instruments, spot)
+        if pain_rows:
+            pain_df = pd.DataFrame(pain_rows)
+            st.dataframe(
+                pain_df, use_container_width=True, hide_index=True,
+                column_config={
+                    "expiry": "Expiry", "contracts": "Tracked contracts",
+                    "call_oi": st.column_config.NumberColumn("Call OI", format="%.2f"),
+                    "put_oi": st.column_config.NumberColumn("Put OI", format="%.2f"),
+                    "put_call_oi_ratio": st.column_config.NumberColumn("Put/Call OI", format="%.3f"),
+                    "max_pain_strike": st.column_config.NumberColumn("Max pain (tracked)", format="$%.0f"),
+                    "distance_pct": st.column_config.NumberColumn("Distance from ETH spot", format="%+.2f%%"),
+                    "tracked_oi_payout_index": st.column_config.NumberColumn("Payout index", format="%.2f"),
+                },
+            )
+            st.caption("Max pain minimizes modeled intrinsic payout using only currently tracked contracts and OI weights. It is not dealer positioning, a settlement forecast, or a full-exchange calculation.")
+        else:
+            st.info("Insufficient positive call/put OI to calculate max pain.")
     if df_all.empty:
         st.info("Waiting for the first Deribit ticker snapshots.")
     else:
