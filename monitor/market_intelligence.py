@@ -338,8 +338,10 @@ def analyze_spot_macro(context):
         limitations.append("BTC correlation is contextual co-movement, not a directional ETH signal.")
     else:
         limitations.append(f"BTC/ETH correlation unavailable: need at least 60 matched 1m return observations (matched candles: {matched}).")
-    if not evidence:
-        return _report("Spot & macro", "INSUFFICIENT_DATA", limitations=limitations)
+    # BTC correlation is context only. It must not make this independent
+    # confirmation domain usable when fresh ETH spot aggressor flow is absent.
+    if not fresh_flow or total <= 0:
+        return _report("Spot & macro", "INSUFFICIENT_DATA", label, 0.0, evidence, limitations)
     return _report("Spot & macro", "PARTIAL", label, score, evidence, limitations)
 
 
