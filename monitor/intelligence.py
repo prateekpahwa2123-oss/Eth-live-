@@ -134,6 +134,7 @@ def build_intelligence(instruments, trades, history):
         _report("Futures & leverage", "FEED_MISSING", limitations=["No perpetual futures OI, funding, basis or liquidation feed connected."]),
         analyze_volatility(history),
         _report("Spot & macro", "FEED_MISSING", limitations=["No spot CVD, exchange flows, ETF flow or macro event feed connected."]),
+        _report("Independent risk & verification", "PENDING", limitations=["Independent invalidation and historical false-breakout tests are not yet implemented."]),
     ]
 
     available = [r for r in reports if r["status"] == "PARTIAL"]
