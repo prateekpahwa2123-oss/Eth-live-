@@ -27,6 +27,9 @@ def max_pain_by_expiry(instruments, spot=None):
             continue
         call_oi = sum(oi for side, _, oi in rows if side == "C")
         put_oi = sum(oi for side, _, oi in rows if side == "P")
+        # A one-sided chain cannot produce a meaningful two-sided max-pain estimate.
+        if call_oi <= 0 or put_oi <= 0:
+            continue
         payouts = []
         for settlement in strikes:
             payout = sum(
