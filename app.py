@@ -26,12 +26,18 @@ def launch_collector():
 
 
 launch_collector()
-st_autorefresh(interval=3000, key="eth_intelligence_refresh")
+st_autorefresh(interval=15000, key="eth_intelligence_refresh")
 
 st.markdown(
     """
     <style>
     :root { color-scheme: dark; }
+    /* Keep the trading terminal visually steady: no blinking, pulsing, fading or animated transitions. */
+    *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
     /* High-contrast typography: keep all dashboard copy readable on the dark canvas. */
     .stApp, .stApp [data-testid="stAppViewContainer"] {
         color: #e8eef7 !important;
@@ -69,11 +75,11 @@ st.markdown(
     .stApp [data-testid="stTable"] {
         color: #e8eef7 !important;
     }
-    .stApp { background: radial-gradient(ellipse at 12% 0%, #14263a 0%, #0a1220 42%, #080d17 100%); }
+    .stApp { background: radial-gradient(ellipse at 12% 0%, #263746 0%, #121d27 42%, #0d151d 100%); }
     .block-container { max-width: 1600px; padding-top: 1.15rem; padding-bottom: 2.5rem; }
     [data-testid="stMetric"] {
-        background: linear-gradient(145deg, rgba(20,35,54,.96), rgba(13,24,39,.96));
-        border: 1px solid rgba(100,160,205,.20); border-radius: 14px;
+        background: linear-gradient(145deg, rgba(31,48,62,.98), rgba(18,31,43,.98));
+        border: 1px solid rgba(125,180,210,.34); border-radius: 14px;
         padding: 13px 15px; min-height: 105px;
     }
     [data-testid="stMetricLabel"] { color: #9eb4ca !important; font-size: .78rem !important; }
@@ -86,7 +92,7 @@ st.markdown(
     .eyebrow { color:#62d9f3; text-transform:uppercase; letter-spacing:.16em; font-size:.69rem; font-weight:800; }
     .subtle { color:#8fa6bf; font-size:.82rem; }
     .hero {
-        background: linear-gradient(115deg, rgba(17,39,61,.98), rgba(14,26,43,.96) 58%, rgba(25,25,48,.96));
+        background: linear-gradient(115deg, rgba(32,55,72,.99), rgba(20,36,49,.98) 58%, rgba(29,39,55,.98));
         border:1px solid rgba(91,176,220,.25); border-radius:18px;
         padding:18px 20px; margin: 4px 0 18px 0;
     }
@@ -96,8 +102,8 @@ st.markdown(
         color:#6ee7b7; border:1px solid rgba(42,190,139,.28);
     }
     div[data-testid="stTabs"] button { font-weight:650; }
-    div[data-testid="stDataFrame"] { border:1px solid rgba(100,160,205,.17); border-radius:12px; overflow:hidden; }
-    div[data-testid="stExpander"] { border:1px solid rgba(100,160,205,.16); border-radius:12px; }
+    div[data-testid="stDataFrame"] { border:1px solid rgba(125,180,210,.30); border-radius:12px; overflow:hidden; }
+    div[data-testid="stExpander"] { border:1px solid rgba(125,180,210,.30); border-radius:12px; }
     [data-testid="stAlert"] { border-radius:12px; }
     @media (max-width: 700px) {
         .block-container { padding-left:.75rem; padding-right:.75rem; }
