@@ -129,6 +129,29 @@ class MarketSpecialistTests(unittest.TestCase):
         self.assertEqual(len(_recent_leading_oi_snapshots(rows)), 2)
         self.assertEqual(len(_recent_profit_oi_snapshots(rows)), 2)
 
+    def test_stale_independent_market_feeds_are_not_usable(self):
+        from monitor.market_intelligence import analyze_spot_macro
+        stale = now_ms() - 10 * 60 * 1000
+        self.assertEqual(analyze_liquidity({"orderbook": {
+            "observed_at_ms": stale, "bid_depth_usd": 200000,
+            "ask_depth_usd": 100000, "imbalance": 0.33, "spread_bps": 2,
+        }})["status"], "INSUFFICIENT_DATA")
+        self.assertEqual(analyze_futures({"ticker": {
+            "observed_at_ms": stale, "mark_price": 2000,
+            "index_price": 1999, "funding_8h": 0.0001,
+        }, "snapshots": [
+            {"observed_at_ms": stale - 60_000, "open_interest": 100},
+            {"observed_at_ms": stale, "open_interest": 110},
+        ]})["status"], "INSUFFICIENT_DATA")
+        self.assertEqual(analyze_spot_macro({"spot_flow": {
+            "last_trade_ms": stale, "buy_usd": 90000,
+            "sell_usd": 10000, "trade_count": 100,
+        }})["status"], "INSUFFICIENT_DATA")
+        self.assertEqual(analyze_liquidations({"liquidations": {
+            "last_event_ms": stale, "buy_usd": 90000,
+            "sell_usd": 10000, "event_count": 100,
+        }})["status"], "INSUFFICIENT_DATA")
+
     def test_market_report_set_has_expected_specialists(self):
         reports = build_market_reports({})
         self.assertEqual(set(reports), {"technical", "liquidity", "futures", "spot_macro", "liquidations"})
