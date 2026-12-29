@@ -16,7 +16,8 @@ A small, dashboard-only starter for continuous, event-driven monitoring of publi
 - The options chain combines retained OI/IV changes with 60-minute per-contract buy/sell aggressor premium and supports net-aggressor ranking; these are clues, not position-opening proof.
 - Public Deribit polling collects ETH perpetual ticker/funding/basis, top-of-book depth snapshots and incremental one-minute ETH/BTC perpetual candles (48h bootstrap, then cursor-based updates).
 - Top-20 order-book levels are retained so the liquidity specialist can flag unusually large displayed bid/ask walls relative to typical level size.
-- Public Binance ETHUSDT aggregated spot trades are ingested incrementally by aggregate-trade ID for rolling aggressor-side spot CVD.
+- Public Binance ETHUSDT aggregated cash-spot trades are ingested incrementally by aggregate-trade ID for rolling aggressor-side spot CVD.
+- Binance USD-M ETHUSDT aggregate futures trades are streamed independently and stored by exchange trade ID; 5m/15m/60m spot and futures aggressor notional is aligned on exchange timestamps and labelled aligned buying, aligned selling, divergence or insufficient fresh data.
 - Deribit BTC-PERPETUAL 1m candles are collected to calculate fresh, timestamp-aligned BTC/ETH return correlation as context (not a directional signal).
 - A separate Binance USD-M ETHUSDT public force-order stream records observed forced-liquidation events and $10 price buckets; this is one-venue sampled tape, not a complete liquidation map.
 - Deterministic specialists cover options positioning, option trade flow, technical indicators, order-book depth, futures/leverage, volatility, spot tape and independent risk review.
@@ -37,7 +38,7 @@ Options trade-flow and OI/IV specialist evidence is freshness-gated: only the la
 
 ## Data coverage still incomplete
 
-- Binance spot aggressor flow is one venue's tape, not total spot demand or exchange netflows.
+- Binance spot and USD-M futures aggressor flow are one venue's tapes, not total market demand or complete derivatives positioning; same-direction flow is confirmation of observed executions, not proof of position opening.
 - ETF flow, wallet/exchange netflows and macro-event feeds are not integrated. Their absence is disclosed as a coverage limitation, not treated as a live-feed freshness failure; stale or missing required live feeds still block directional fusion.
 - BTC/ETH return correlation is integrated from timestamp-aligned 1m perpetual candles as context only, not as a directional signal.
 - Liquidation maps, historical block-trade classification, full multi-timeframe technical structure and calibrated 4H/12H/24H forecast outcomes are not available.
