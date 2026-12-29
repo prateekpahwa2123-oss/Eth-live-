@@ -234,10 +234,72 @@ st.markdown(
 )
 st.markdown("</div>", unsafe_allow_html=True)
 
-tab_intel, tab_overview, tab_options, tab_flow, tab_vol, tab_tech, tab_alerts = st.tabs(
-    ["✦  Intelligence", "⌂  Overview", "◈  Options chain", "⇄  Trade flow", "◌  IV & volatility", "⌁  Technical confluence", "⚑  Alerts & health"]
+tab_intel, tab_overview, tab_options, tab_flow, tab_vol, tab_tech, tab_alerts, tab_binance = st.tabs(
+    ["✦  Intelligence", "⌂  Overview", "◈  Options chain", "⇄  Trade flow", "◌  IV & volatility", "⌁  Technical confluence", "⚑  Alerts & health", "₿  Binance flow"]
 )
 
+
+with tab_binance:
+    st.subheader("Binance ETHUSDT · Spot + USD-M futures + liquidations")
+    st.caption("Dedicated live panel. Spot and futures are separate public Binance feeds; alignment is calculated from exchange-time aggressor notional.")
+    spot_futures = market_context.get("spot_futures_alignment") or {}
+    alignment_rows = []
+    for window in ("5m", "15m", "60m"):
+        item = spot_futures.get(window) or {}
+        spot_item = item.get("spot") or {}
+        futures_item = item.get("futures") or {}
+        alignment_rows.append({
+            "Window": window,
+            "Spot buy USD": spot_item.get("buy_usd", 0),
+            "Spot sell USD": spot_item.get("sell_usd", 0),
+            "Spot net CVD": spot_item.get("net_usd", 0),
+            "Futures buy USD": futures_item.get("buy_usd", 0),
+            "Futures sell USD": futures_item.get("sell_usd", 0),
+            "Futures net CVD": futures_item.get("net_usd", 0),
+            "Alignment": item.get("alignment", "UNAVAILABLE"),
+            "Spot trades": spot_item.get("trade_count", 0),
+            "Futures trades": futures_item.get("trade_count", 0),
+        })
+    st.dataframe(pd.DataFrame(alignment_rows), use_container_width=True, hide_index=True, column_config={
+        "Spot buy USD": st.column_config.NumberColumn("Spot buy aggressor", format="$%.0f"),
+        "Spot sell USD": st.column_config.NumberColumn("Spot sell aggressor", format="$%.0f"),
+        "Spot net CVD": st.column_config.NumberColumn("Spot net CVD", format="$%+.0f"),
+        "Futures buy USD": st.column_config.NumberColumn("Futures buy aggressor", format="$%.0f"),
+        "Futures sell USD": st.column_config.NumberColumn("Futures sell aggressor", format="$%.0f"),
+        "Futures net CVD": st.column_config.NumberColumn("Futures net CVD", format="$%+.0f"),
+    })
+    st.caption("Aligned buying/selling means both venues' net aggressor flow has the same sign. Divergence means opposite signs. Alignment is withheld when either venue's latest trade is older than 2 minutes.")
+    spot_flow = market_context.get("spot_flow") or {}
+    futures_flow = market_context.get("futures_flow") or {}
+    st.subheader("Last 60 minutes · venue totals")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("SPOT BUY AGGRESSOR", f"${float(spot_flow.get('buy_usd') or 0):,.0f}")
+    c2.metric("SPOT SELL AGGRESSOR", f"${float(spot_flow.get('sell_usd') or 0):,.0f}")
+    c3.metric("FUTURES BUY AGGRESSOR", f"${float(futures_flow.get('buy_usd') or 0):,.0f}")
+    c4.metric("FUTURES SELL AGGRESSOR", f"${float(futures_flow.get('sell_usd') or 0):,.0f}")
+    feed_rows = market_context.get("feed_status") or []
+    binance_feeds = [row for row in feed_rows if str(row.get("feed", "")).startswith("binance_")]
+    st.subheader("Binance feed health")
+    if binance_feeds:
+        health_df = pd.DataFrame(binance_feeds)
+        if "last_success_ms" in health_df.columns:
+            health_df["last_success_utc"] = pd.to_datetime(health_df["last_success_ms"], unit="ms", utc=True, errors="coerce").dt.strftime("%Y-%m-%d %H:%M:%S")
+            health_df = health_df.drop(columns=["last_success_ms"])
+        st.dataframe(health_df, use_container_width=True, hide_index=True)
+    else:
+        st.warning("No Binance feed heartbeat has been recorded yet. Check the worker and deployment logs.")
+    liquidation = market_context.get("liquidations") or {}
+    st.subheader("Binance USD-M forced liquidations · last 60 minutes")
+    q1, q2, q3 = st.columns(3)
+    q1.metric("FORCED BUY · SHORTS LIQUIDATED", f"${float(liquidation.get('buy_usd') or 0):,.0f}")
+    q2.metric("FORCED SELL · LONGS LIQUIDATED", f"${float(liquidation.get('sell_usd') or 0):,.0f}")
+    q3.metric("OBSERVED EVENTS", f"{int(liquidation.get('event_count') or 0):,}")
+    liquidation_bins = market_context.get("liquidation_bins") or []
+    if liquidation_bins:
+        st.dataframe(pd.DataFrame(liquidation_bins), use_container_width=True, hide_index=True)
+    else:
+        st.info("No ETHUSDT force-order events retained in the last hour. This is not evidence that no liquidations occurred elsewhere.")
+    st.caption("Public Binance USD-M feeds are one-venue samples. Aggressor trades show execution direction, not whether a trade opened or closed a position. Force-order events are sampled liquidation notifications, not total-market liquidation volume.")
 
 with tab_intel:
     st.subheader("ETH Smart Money Intelligence")
