@@ -4,6 +4,7 @@ import threading
 from .engine import DeribitMonitor
 from .market_data import PublicMarketPoller
 from .liquidations import BinanceLiquidationMonitor
+from .binance_futures import BinanceFuturesTradeMonitor
 from .snapshot_worker import ControllerSnapshotWorker
 
 
@@ -14,6 +15,7 @@ async def _run_workers():
         DeribitMonitor().run(),
         PublicMarketPoller().run(),
         BinanceLiquidationMonitor().run(),
+        BinanceFuturesTradeMonitor().run(),
         ControllerSnapshotWorker().run(),
     )
 
