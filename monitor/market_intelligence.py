@@ -316,6 +316,16 @@ def analyze_futures(context):
         components.append(max(-1.0, min(1.0, -float(funding) / 0.0005)))
     if oi_change is not None:
         components.append(max(-1.0, min(1.0, oi_change / 0.03)))
+    # Binance USD-M aggressor flow is a separate evidence input from Deribit
+    # funding/basis/OI. It is included only while the trade tape is fresh.
+    futures_flow = context.get("futures_flow") or {}
+    flow_stamp = futures_flow.get("last_trade_ms")
+    futures_buy = float(futures_flow.get("buy_usd") or 0)
+    futures_sell = float(futures_flow.get("sell_usd") or 0)
+    futures_total = futures_buy + futures_sell
+    if flow_stamp and _fresh(flow_stamp, 120) and futures_total > 0:
+        futures_flow_score = max(-1.0, min(1.0, (futures_buy - futures_sell) / futures_total))
+        components.append(futures_flow_score)
     if not components:
         return _report("Futures & leverage", "INSUFFICIENT_DATA",
                        limitations=["Ticker lacks usable basis, funding and OI history."])
@@ -325,6 +335,11 @@ def analyze_futures(context):
     if basis is not None: evidence.append(f"Perpetual basis vs index: {basis:+.3%}")
     if funding is not None: evidence.append(f"8h funding: {float(funding):+.5%}")
     if oi_change is not None: evidence.append(f"Observed OI change over fresh snapshots (last 60m): {oi_change:+.2%}")
+    if flow_stamp and _fresh(flow_stamp, 120) and futures_total > 0:
+        evidence.append(f"Binance USD-M ETHUSDT aggressor net flow · 60m: ${futures_buy-futures_sell:+,.0f} (buy ${futures_buy:,.0f} / sell ${futures_sell:,.0f})")
+    alignment = (context.get("spot_futures_alignment") or {}).get("15m") or {}
+    if alignment.get("alignment"):
+        evidence.append("Binance spot/futures 15m flow: " + str(alignment["alignment"]))
     return _report("Futures & leverage", "PARTIAL", label, score, evidence,
                    ["Funding/basis/OI are positioning context, not proof of net long or short inventory.",
                     "Liquidation feed and longer historical OI series are not connected.",

@@ -320,6 +320,38 @@ with tab_intel:
     m3.metric("BOOK IMBALANCE", f"{float(book['imbalance']):+.1%}" if book.get("imbalance") is not None else "—")
     m4.metric("ETH 1M CANDLES", f"{len(market_context.get('candles') or []):,}")
     m5.metric("BTC 1M CANDLES", f"{len(market_context.get('btc_candles') or []):,}")
+    # Cross-venue tape comparison uses identical rolling windows and exchange timestamps.
+    spot_futures = market_context.get("spot_futures_alignment") or {}
+    st.subheader("Binance cash spot vs USD-M futures · aggressor alignment")
+    st.caption("Same ETHUSDT symbol, exchange timestamps and rolling windows. Buy/sell are aggressor-side executed notional, not proof of new position opening.")
+    alignment_rows = []
+    for window in ("5m", "15m", "60m"):
+        item = spot_futures.get(window) or {}
+        spot_item = item.get("spot") or {}
+        futures_item = item.get("futures") or {}
+        alignment_rows.append({
+            "Window": window,
+            "Spot buy USD": spot_item.get("buy_usd", 0),
+            "Spot sell USD": spot_item.get("sell_usd", 0),
+            "Spot net USD": spot_item.get("net_usd", 0),
+            "Futures buy USD": futures_item.get("buy_usd", 0),
+            "Futures sell USD": futures_item.get("sell_usd", 0),
+            "Futures net USD": futures_item.get("net_usd", 0),
+            "Spot/futures read": item.get("alignment", "UNAVAILABLE"),
+            "Spot trades": spot_item.get("trade_count", 0),
+            "Futures trades": futures_item.get("trade_count", 0),
+        })
+    alignment_df = pd.DataFrame(alignment_rows)
+    st.dataframe(alignment_df, use_container_width=True, hide_index=True, column_config={
+        "Spot buy USD": st.column_config.NumberColumn("Spot buy aggressor", format="$%.0f"),
+        "Spot sell USD": st.column_config.NumberColumn("Spot sell aggressor", format="$%.0f"),
+        "Spot net USD": st.column_config.NumberColumn("Spot net CVD", format="$%+.0f"),
+        "Futures buy USD": st.column_config.NumberColumn("Futures buy aggressor", format="$%.0f"),
+        "Futures sell USD": st.column_config.NumberColumn("Futures sell aggressor", format="$%.0f"),
+        "Futures net USD": st.column_config.NumberColumn("Futures net CVD", format="$%+.0f"),
+    })
+    st.caption("ALIGNED_BUYING/ALIGNED_SELLING means spot and futures net aggressor flow have the same sign. DIVERGENCE means opposite signs. Alignment is withheld if either venue's latest trade is older than 2 minutes. Binance public feeds are one-venue samples.")
+
     liquidation = market_context.get("liquidations") or {}
     st.subheader("Binance USD-M forced-liquidation tape · 60 minutes")
     liq1, liq2, liq3 = st.columns(3)
