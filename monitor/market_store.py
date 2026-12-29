@@ -33,6 +33,11 @@ class MarketStore:
               price REAL NOT NULL, quantity REAL NOT NULL, quote_quantity REAL NOT NULL,
               buyer_is_maker INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_spot_trades_time ON spot_trades(trade_time_ms);
+            CREATE TABLE IF NOT EXISTS futures_trades (
+              agg_id INTEGER PRIMARY KEY, trade_time_ms INTEGER NOT NULL,
+              price REAL NOT NULL, quantity REAL NOT NULL, quote_quantity REAL NOT NULL,
+              buyer_is_maker INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS idx_futures_trades_time ON futures_trades(trade_time_ms);
             CREATE TABLE IF NOT EXISTS market_feed_status (
               feed TEXT PRIMARY KEY, last_success_ms INTEGER, last_error TEXT);
             CREATE TABLE IF NOT EXISTS liquidation_events (
@@ -311,6 +316,28 @@ class MarketStore:
                   (agg_id,trade_time_ms,price,quantity,quote_quantity,buyer_is_maker)
                   VALUES(?,?,?,?,?,?)""", rows)
 
+    def latest_futures_agg_id(self):
+        with self.connect() as db:
+            row = db.execute("SELECT MAX(agg_id) AS latest_id FROM futures_trades").fetchone()
+            return row["latest_id"] if row else None
+
+    def save_futures_trades(self, trades):
+        """Persist Binance USD-M ETHUSDT aggregate trades by exchange trade ID."""
+        rows = []
+        for trade in trades or []:
+            try:
+                price = float(trade["p"])
+                quantity = float(trade["q"])
+                rows.append((int(trade["a"]), int(trade["T"]), price, quantity,
+                             price * quantity, 1 if trade.get("m") else 0))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if rows:
+            with self.connect() as db:
+                db.executemany("""INSERT OR IGNORE INTO futures_trades
+                  (agg_id,trade_time_ms,price,quantity,quote_quantity,buyer_is_maker)
+                  VALUES(?,?,?,?,?,?)""", rows)
+
     def set_feed_status(self, feed, error=None):
         now = int(datetime.now(timezone.utc).timestamp() * 1000)
         with self.connect() as db:
@@ -337,11 +364,53 @@ class MarketStore:
               WHERE instrument='BTC-PERPETUAL' AND resolution='1'
               AND tick_ms>=? ORDER BY tick_ms""", (cutoff,)).fetchall()
             status = db.execute("SELECT * FROM market_feed_status").fetchall()
+            now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
             spot_rows = db.execute("""SELECT
               SUM(CASE WHEN buyer_is_maker=0 THEN quote_quantity ELSE 0 END) AS buy_usd,
               SUM(CASE WHEN buyer_is_maker=1 THEN quote_quantity ELSE 0 END) AS sell_usd,
               COUNT(*) AS trade_count, MAX(trade_time_ms) AS last_trade_ms
-              FROM spot_trades WHERE trade_time_ms>=?""", (int(datetime.now(timezone.utc).timestamp()*1000)-3600000,)).fetchone()
+              FROM spot_trades WHERE trade_time_ms>=?""", (now_ms-3600000,)).fetchone()
+            futures_rows = db.execute("""SELECT
+              SUM(CASE WHEN buyer_is_maker=0 THEN quote_quantity ELSE 0 END) AS buy_usd,
+              SUM(CASE WHEN buyer_is_maker=1 THEN quote_quantity ELSE 0 END) AS sell_usd,
+              COUNT(*) AS trade_count, MAX(trade_time_ms) AS last_trade_ms
+              FROM futures_trades WHERE trade_time_ms>=?""", (now_ms-3600000,)).fetchone()
+
+            def flow_window(table, window_ms):
+                row = db.execute(f"""SELECT
+                  SUM(CASE WHEN buyer_is_maker=0 THEN quote_quantity ELSE 0 END) AS buy_usd,
+                  SUM(CASE WHEN buyer_is_maker=1 THEN quote_quantity ELSE 0 END) AS sell_usd,
+                  COUNT(*) AS trade_count, MAX(trade_time_ms) AS last_trade_ms
+                  FROM {table} WHERE trade_time_ms>=?""", (now_ms-window_ms,)).fetchone()
+                data = dict(row) if row else {}
+                data["buy_usd"] = float(data.get("buy_usd") or 0)
+                data["sell_usd"] = float(data.get("sell_usd") or 0)
+                data["net_usd"] = data["buy_usd"] - data["sell_usd"]
+                data["trade_count"] = int(data.get("trade_count") or 0)
+                return data
+
+            spot_futures_alignment = {}
+            for label, window_ms in (("5m", 300000), ("15m", 900000), ("60m", 3600000)):
+                spot_window = flow_window("spot_trades", window_ms)
+                futures_window = flow_window("futures_trades", window_ms)
+                both_fresh = bool(spot_window.get("last_trade_ms") and futures_window.get("last_trade_ms")
+                    and now_ms-int(spot_window["last_trade_ms"]) <= 120000
+                    and now_ms-int(futures_window["last_trade_ms"]) <= 120000)
+                spot_net, futures_net = spot_window["net_usd"], futures_window["net_usd"]
+                if not both_fresh:
+                    alignment = "INSUFFICIENT_FRESH_DATA"
+                elif spot_net > 0 and futures_net > 0:
+                    alignment = "ALIGNED_BUYING"
+                elif spot_net < 0 and futures_net < 0:
+                    alignment = "ALIGNED_SELLING"
+                elif spot_net * futures_net < 0:
+                    alignment = "DIVERGENCE"
+                else:
+                    alignment = "MIXED_OR_NEUTRAL"
+                spot_futures_alignment[label] = {
+                    "spot": spot_window, "futures": futures_window,
+                    "alignment": alignment, "both_fresh": both_fresh,
+                }
             liquidation_rows = db.execute("""SELECT
               SUM(CASE WHEN side='BUY' THEN notional_usd ELSE 0 END) AS buy_usd,
               SUM(CASE WHEN side='SELL' THEN notional_usd ELSE 0 END) AS sell_usd,
@@ -363,6 +432,8 @@ class MarketStore:
                 "btc_candles": [dict(x) for x in btc_candles],
                 "feed_status": [dict(x) for x in status],
                 "spot_flow": dict(spot_rows) if spot_rows else None,
+                "futures_flow": dict(futures_rows) if futures_rows else None,
+                "spot_futures_alignment": spot_futures_alignment,
                 "liquidations": dict(liquidation_rows) if liquidation_rows else None,
                 "liquidation_bins": [dict(x) for x in liquidation_bins],
                 "forecast_validation": self.forecast_validation()}
